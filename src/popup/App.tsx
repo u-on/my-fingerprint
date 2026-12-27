@@ -1,9 +1,11 @@
-import { Badge, Button, Divider, Layout, Popconfirm, Tabs, type TabsProps, Typography, message } from "antd"
+import { Badge, Button, Divider, Dropdown, Layout, Popconfirm, Tabs, type TabsProps, Typography, message } from "antd"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import {
   GithubOutlined,
+  PlusOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 
 import FConfig from "./config"
@@ -13,6 +15,8 @@ import MoreView from "./more";
 import { sendToBackground } from "@/utils/message";
 import { NoticePanel } from "./record";
 import PoliciesView from "./policies";
+import SiteRulesView from "./policies/site-rules";
+import SiteConfigModal from "./policies/site-config";
 
 import { logManager } from '@/utils/log';
 import { IpModulePanel } from "./ip";
@@ -107,6 +111,10 @@ function Application() {
     return policies.isBlacklistMode ? policies.blacklist : policies.whitelist
   }, [version, policies])
 
+  const siteRuleCount = useMemo(() => {
+    return policies ? Object.values(policies.sites ?? {}).filter(s => s?.fp).length : 0
+  }, [version, policies])
+
   useEffect(() => {
     if (!policies || !hostname) return;
 
@@ -148,6 +156,35 @@ function Application() {
     savePolicies()
   }
 
+  /* 添加自定义规则 */
+  const [ruleModalOpen, setRuleModalOpen] = useState(false)
+  const addSiteRule = () => {
+    if (!policies || !hostname) return;
+    policies.sites = policies.sites ?? {}
+    if (!policies.sites[hostname]) {
+      policies.sites[hostname] = { enable: true, fp: undefined }
+      savePolicies()
+    }
+    setRuleModalOpen(true)
+  }
+
+  /* 域名操作菜单 */
+  const siteActionItems = useMemo(() => {
+    const hasRule = !!(hostname && policies?.sites?.[hostname])
+    return [
+      {
+        key: 'site-rule',
+        label: (
+          hasRule
+            ? <span><SettingOutlined className="me-1" />{t('label.site-config.edit')}</span>
+            : <span><SettingOutlined className="me-1" />{t('label.site-config.add')}</span>
+        ),
+        disabled: !hostname,
+        onClick: addSiteRule,
+      },
+    ]
+  }, [hostname, version, policies])
+
   const tabItems = useMemo<TabsProps['items']>(() => {
     return [
       {
@@ -163,6 +200,10 @@ function Application() {
         children: <PoliciesView msgApi={messageApi} />,
       },
       {
+        label: <Badge dot={siteRuleCount > 0} offset={[6, 0]}>{t('e.site-rules')}</Badge>,
+        children: <SiteRulesView msgApi={messageApi} />,
+      },
+      {
         label: t('e.ip-module'),
         children: <IpModulePanel />,
       },
@@ -171,7 +212,7 @@ function Application() {
         children: <MoreView />,
       },
     ].map((item, index) => ({ ...item, key: String(index) }))
-  }, [i18n.language, tab, isShowConfigBadge])
+  }, [i18n.language, tab, isShowConfigBadge, siteRuleCount])
 
   const isEnabled = config?.enable === true;
 
@@ -192,29 +233,39 @@ function Application() {
       <Divider style={{ margin: '8px 0' }} />
 
       <section className="flex items-stretch gap-2">
-        {/* 白名单开关 */}
+        {/* 域名按钮 + 操作菜单 */}
         <section className="flex-1 min-w-0 flex flex-col items-center gap-1">
-          <Popconfirm
-            disabled={domainMode !== 'sub'}
-            title={t('tip.domain.remove-parent')}
-            placement='bottom'
-            onConfirm={switchSiteList}
-            okText={t('g.confirm')}
-            cancelText={t('g.cancel')}
-            okType='danger'>
-            <Button
-              type={domainMode !== 'none' ? 'primary' : 'default'}
-              danger={!hostname}
-              className="font-mono font-bold truncate w-full"
-              title={hostname ?? t('tip.tab.not-support')}
-              onClick={domainMode !== 'sub' ? switchSiteList : undefined}>
-              <span className="truncate block max-w-full">
-                {hostname ?? t('tip.tab.not-support')}
-              </span>
-            </Button>
-          </Popconfirm>
+          <div className="flex w-full gap-1">
+            <Popconfirm
+              disabled={domainMode !== 'sub'}
+              title={t('tip.domain.remove-parent')}
+              placement='bottom'
+              onConfirm={switchSiteList}
+              okText={t('g.confirm')}
+              cancelText={t('g.cancel')}
+              okType='danger'>
+              <Button
+                type={domainMode !== 'none' ? 'primary' : 'default'}
+                danger={!hostname}
+                className="font-mono font-bold truncate grow"
+                title={hostname ?? t('tip.tab.not-support')}
+                onClick={domainMode !== 'sub' ? switchSiteList : undefined}>
+                <span className="truncate block max-w-full">
+                  {hostname ?? t('tip.tab.not-support')}
+                </span>
+              </Button>
+            </Popconfirm>
+            {hostname && <Dropdown menu={{ items: siteActionItems }} trigger={['click']}>
+              <Button className="shrink-0" icon={<PlusOutlined />} />
+            </Dropdown>}
+          </div>
           <Typography.Text className="text-[13px]">{domainMode !== 'none' ? t(`label.${policyMode}.in`) : t(`label.${policyMode}.click-in`)}</Typography.Text>
         </section>
+
+        <SiteConfigModal
+          domain={hostname}
+          open={ruleModalOpen}
+          onClose={() => setRuleModalOpen(false)} />
 
         {/* 插件开关 - 固定宽度 */}
         <section className="shrink-0 flex flex-col items-center gap-1">

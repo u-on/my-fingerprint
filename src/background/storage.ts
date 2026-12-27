@@ -33,27 +33,28 @@ export const genDefaultLocalStorage = (): LocalStorage => {
       },
       fp: {
         navigator: {
-          clientHints: { type: HookType.default },
-          languages: { type: HookType.default },
-          hardwareConcurrency: { type: HookType.default },
+          clientHints: { type: HookType.default as HookType.default },
+          languages: { type: HookType.default as HookType.default },
+          hardwareConcurrency: { type: HookType.default as HookType.default },
+          deviceMemory: { type: HookType.default as HookType.default },
         },
         screen: {
-          size: { type: HookType.default },
-          depth: { type: HookType.default },
+          size: { type: HookType.default as HookType.default },
+          depth: { type: HookType.default as HookType.default },
         },
         normal: {
-          gpuInfo: { type: HookType.default },
+          gpuInfo: { type: HookType.default as HookType.default },
         },
         other: {
-          timezone: { type: HookType.default },
-          canvas: { type: HookType.page },
-          audio: { type: HookType.default },
-          webgl: { type: HookType.page },
-          webrtc: { type: HookType.default },
-          font: { type: HookType.default },
-          webgpu: { type: HookType.default },
-          domRect: { type: HookType.default },
-          serviceWorker: { type: HookType.default },
+          timezone: { type: HookType.default as HookType.default },
+          canvas: { type: HookType.page as HookType.page },
+          audio: { type: HookType.default as HookType.default },
+          webgl: { type: HookType.page as HookType.page },
+          webrtc: { type: HookType.default as HookType.default },
+          font: { type: HookType.default as HookType.default },
+          webgpu: { type: HookType.default as HookType.default },
+          domRect: { type: HookType.default as HookType.default },
+          serviceWorker: { type: HookType.default as HookType.default },
         },
       },
       action: {
@@ -85,6 +86,7 @@ export const genDefaultLocalStorage = (): LocalStorage => {
       whitelist: [],
       blacklist: [],
       isBlacklistMode: false,
+      sites: {},
     },
   }
 }
@@ -129,6 +131,20 @@ function deepMerge<T>(target: T, source: DeepPartial<T>): T {
 
 
 /**
+ * 清理域名级配置: 移除无效条目(fp 可以缺省, 表示尚未配置覆盖)
+ */
+function sanitizeSites(sites: Record<string, SiteConfig> | undefined): Record<string, SiteConfig> {
+  const res: Record<string, SiteConfig> = {}
+  if (!sites || typeof sites !== 'object') return res;
+  for (const [domain, site] of Object.entries(sites)) {
+    if (!domain || !site || typeof site !== 'object') continue;
+    if (site.fp != null && typeof site.fp !== 'object') continue;
+    res[domain] = { enable: site.enable !== false, fp: site.fp };
+  }
+  return res;
+}
+
+/**
  * 初始化默认配置
  */
 export const initLocalStorage = sharedAsync(async () => {
@@ -158,6 +174,7 @@ export const initLocalStorage = sharedAsync(async () => {
         _default.policies.blacklist,
       ),
       isBlacklistMode: _curr.policies?.isBlacklistMode ?? _default.policies.isBlacklistMode,
+      sites: sanitizeSites(_curr.policies?.sites),
     },
   }
 
@@ -244,6 +261,9 @@ export const updateContext = async (v: DeepPartial<LocalStorage>) => {
     storage.policies = {
       ...storage.policies,
       ...v.policies,
+      /* sites 整体替换: popup 发来的是完整 sites 状态(支持删除域名) */
+      sites: (v.policies.sites as Record<string, SiteConfig> | undefined)
+        ?? storage.policies.sites,
     }
   }
 
@@ -303,6 +323,17 @@ export const importContext = async (data: DeepPartial<LocalStorage>) => {
     conf.policies = {
       ...conf.policies,
       isBlacklistMode: data.policies.isBlacklistMode
+    }
+  }
+
+  if (data.policies?.sites && Object.keys(data.policies.sites).length > 0) {
+    isUpdate = true
+    conf.policies = {
+      ...conf.policies,
+      sites: {
+        ...storage.policies.sites,
+        ...data.policies.sites,
+      } as Record<string, SiteConfig>,
     }
   }
 

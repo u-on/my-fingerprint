@@ -44,7 +44,7 @@ const GPUInfoConfigItem = ({ }: {}) => {
   const [localPreset, setLocalPreset] = useState<GpuInfoOption[]>([])
   const [gpuInfo, setGpuInfo] = useState<GpuInfo>({})
 
-  const { mode, value: modeValue = {}, setType, setValue } = useHookMode()
+  const { mode, value: modeValue = {}, setType, setValue, follow } = useHookMode()
 
   useEffect(() => {
     if (mode?.type !== HookType.value) return;
@@ -67,6 +67,10 @@ const GPUInfoConfigItem = ({ }: {}) => {
         label: <span>{t('g.special')}</span>,
         title: 'special',
         options: [
+          follow && {
+            value: HookType.follow,
+            label: t('type.' + HookType[HookType.follow]),
+          },
           {
             value: HookType.default,
             label: t('type.' + HookType[HookType.default]),
@@ -75,7 +79,7 @@ const GPUInfoConfigItem = ({ }: {}) => {
             value: HookType.value,
             label: t('type.' + HookType[HookType.value]),
           },
-        ],
+        ].filter(Boolean),
       },
       localPreset && {
         label: <span>{t('g.preset')}</span>,
@@ -89,7 +93,9 @@ const GPUInfoConfigItem = ({ }: {}) => {
   }, [i18n.language, localPreset])
 
   const onChange = (v: OptionType) => {
-    if (v === HookType.default) {
+    if (v === HookType.follow) {
+      setType(HookType.follow)
+    } else if (v === HookType.default) {
       setType(HookType.default)
     } else if (v === HookType.value) {
       setValue({ ...detectGPUInfo() })

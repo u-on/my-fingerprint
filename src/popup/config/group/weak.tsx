@@ -146,6 +146,22 @@ export const WeakFpConfigGroup = memo(() => {
       </HookModeCard>
     </HookModeProvider>
 
+    {/* navigator deviceMemory */}
+    <HookModeProvider obj={fp.navigator} name='deviceMemory'>
+      <HookModeCard color='warning'>
+        <HookModeSelector types={baseValueTypes} defaultValue={navigator.deviceMemory} />
+        <HookModeCustom>{({ value, setValue }) => (
+          <InputNumber
+            min={0}
+            step={0.5}
+            placeholder={String(navigator.deviceMemory)}
+            value={value ?? navigator.deviceMemory}
+            onChange={(v) => setValue(v)}
+          />
+        )}</HookModeCustom>
+      </HookModeCard>
+    </HookModeProvider>
+
   </div> : <Spin indicator={<LoadingOutlined spin />} />
 })
 

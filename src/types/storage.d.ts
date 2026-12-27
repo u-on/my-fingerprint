@@ -56,6 +56,13 @@ type LocalStoragePolicies = {
   whitelist: string[]
   blacklist: string[]
   isBlacklistMode: boolean  // 是否使用黑名单模式
+  sites: Record<string, SiteConfig>  // 域名级配置覆盖, key = 域名
+}
+
+/** 域名级配置覆盖(自定义规则), 未设置(default)的项回落到全局配置 */
+type SiteConfig = {
+  enable: boolean
+  fp?: DeepPartial<HookFingerprint>
 }
 
 type HookFingerprint = {
@@ -63,6 +70,7 @@ type HookFingerprint = {
     clientHints: DefaultHookMode | ValueHookMode<ClientHintsInfo>
     languages: DefaultHookMode | RandomHookMode | ValueHookMode<string[]>
     hardwareConcurrency: DefaultHookMode | RandomHookMode | ValueHookMode<number>
+    deviceMemory: DefaultHookMode | RandomHookMode | ValueHookMode<number>
   }
   screen: {
     size: DefaultHookMode | RandomHookMode | ValueHookMode<ScreenSize>

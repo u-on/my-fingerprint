@@ -7,22 +7,24 @@ import { getBrowserInfo } from "@/utils/browser";
 const logger = logManager.createLogger(__LOG_PREFIX_FILE_PATH__);
 
 type RuleHeader = chrome.declarativeNetRequest.ModifyHeaderInfo
+type UpdateRule = chrome.declarativeNetRequest.Rule
 
 const UA_NET_RULE_ID = 1
+const SITE_RULE_ID_BASE = 100  // 域名级规则 id 从此开始
 
 const MEMORY = {
   browser: getBrowserInfo(),
 }
 
-const isHookNetRequest = (storage: LocalStorage) => {
-  const fp = storage.config.fp
+const isHookNetRequest = (config: LocalStorageConfig) => {
+  const fp = config.fp
   return !isDefaultMode([
     fp.navigator.clientHints,
     fp.navigator.languages,
   ])
 }
 
-const genUaRules = ({ config }: LocalStorage): readonly RuleHeader[] => {
+const genUaRules = (config: LocalStorageConfig): readonly RuleHeader[] => {
   const uaMode = config.fp.navigator.clientHints
   if (uaMode.type !== HookType.value) return [];
 
@@ -62,7 +64,7 @@ const genUaRules = ({ config }: LocalStorage): readonly RuleHeader[] => {
   return res;
 }
 
-const genLanguageRules = ({ config }: LocalStorage): readonly RuleHeader[] => {
+const genLanguageRules = (config: LocalStorageConfig): readonly RuleHeader[] => {
   const langsMode = config.fp.navigator.languages
 
   if (langsMode.type !== HookType.value) return [];
@@ -89,12 +91,24 @@ const genLanguageRules = ({ config }: LocalStorage): readonly RuleHeader[] => {
   return res;
 }
 
+/** config 的请求头规则(UA + 语言) */
+const genHeaderRules = (config: LocalStorageConfig): readonly RuleHeader[] => {
+  const uaRules = MEMORY.browser.name === 'firefox' ? [] : genUaRules(config)
+  return [...uaRules, ...genLanguageRules(config)]
+}
+
+/** 域名覆盖配置是否包含请求头相关项(UA/语言); follow(跟随全局)视为未覆盖 */
+const isSiteHookNetRequest = (siteFp: NonNullable<SiteConfig['fp']>) => {
+  return [siteFp.navigator?.clientHints, siteFp.navigator?.languages]
+    .some(m => m != null && m.type !== HookType.default && (m.type as number) !== HookType.follow)
+}
+
 /**
  * 删除请求头规则
  */
-const removeRules = async () => {
+const removeRules = async (ruleIds: number[]) => {
   return await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [UA_NET_RULE_ID],
+    removeRuleIds: ruleIds,
   }).catch(() => { })
 }
 
@@ -111,90 +125,136 @@ export const reRequestHeader = async ({
   remove?: number
 }) => {
   const { storage } = await getLocalStorage()
+  const { policies, config } = storage
 
-  if (!storage.config.enable || !isHookNetRequest(storage)) {
-    return await removeRules()
-  }
-
-  /* 构建 Rules */
-  const uaRules = MEMORY.browser.name === 'firefox' ? [] : genUaRules(storage)
-  const langRules = genLanguageRules(storage)
-  const rules = [
-    ...uaRules,
-    ...langRules,
-  ]
-
-  if (rules.length === 0) {
-    return await removeRules()
-  }
-
-  const srs = await chrome.declarativeNetRequest.getSessionRules()
-  const prev = srs.find(r => r.id === UA_NET_RULE_ID)
-
-  /* 构建 Condition */
   const resourceTypes = Object.values(chrome.declarativeNetRequest.ResourceType)
 
-  const includeSet = new Set(prev?.condition?.tabIds)
-  const excludeSet = new Set(prev?.condition?.excludedTabIds)
+  /* 现存域名级规则(用于清理陈旧规则) */
+  const srs = await chrome.declarativeNetRequest.getSessionRules().catch(() => [] as chrome.declarativeNetRequest.Rule[])
+  const prevSiteIds = srs.map(r => r.id).filter(id => id >= SITE_RULE_ID_BASE)
 
-  // 删除 Tab 状态
+  /* 全局是否 hook 请求头 */
+  const globalHook = config.enable && isHookNetRequest(config)
+
+  /* 有请求头级覆盖的域名(覆盖了 UA/语言且自定义规则生效) */
+  const siteEntries = config.enable
+    ? Object.entries(policies.sites ?? {}).filter(([domain, site]) =>
+      site?.fp && site.enable !== false && isSiteHookNetRequest(site.fp) && isSiteOverride(policies, domain))
+    : []
+
+  const globalHeaders = globalHook ? genHeaderRules(config) : []
+  const hasGlobal = globalHook && globalHeaders.length > 0
+
+  /* 没有任何规则需要时, 清空全部 */
+  if (!hasGlobal && siteEntries.length === 0) {
+    return await removeRules([UA_NET_RULE_ID, ...prevSiteIds])
+  }
+
+  /* Tab 条件集合 */
+  const prevGlobal = srs.find(r => r.id === UA_NET_RULE_ID)
+  const includeSet = new Set(prevGlobal?.condition?.tabIds)
+  const excludeSet = new Set(prevGlobal?.condition?.excludedTabIds)
+
   if (remove != null) {
     includeSet.delete(remove)
     excludeSet.delete(remove)
   }
-
-  // 添加 Tab 状态
   if (include != null) {
     includeSet.add(include)
     excludeSet.delete(include)
   }
-
   if (exclude != null) {
     excludeSet.add(exclude)
     includeSet.delete(exclude)
   }
 
-  let condition: chrome.declarativeNetRequest.RuleCondition
+  const tabIds = includeSet.size > 0 ? [...includeSet] : undefined
+  const excludedTabIds = excludeSet.size > 0 ? [...excludeSet] : undefined
 
-  if (storage.policies.isBlacklistMode) {
-    /* 黑名单模式 */
-    condition = {
-      resourceTypes,
-      initiatorDomains: storage.policies.blacklist.length > 0
-        ? [...storage.policies.blacklist]
-        : undefined,
-      tabIds: includeSet.size > 0 ? [...includeSet] : undefined,
-    }
-
-    // 黑名单模式下，如果没有任何条件，则删除规则
-    if (!condition.initiatorDomains && !condition.tabIds) {
-      return await removeRules()
-    }
-  } else {
-    /* 白名单模式 */
-    condition = {
-      resourceTypes,
-      excludedInitiatorDomains: storage.policies.whitelist.length > 0
-        ? [...storage.policies.whitelist]
-        : undefined,
-      excludedTabIds: excludeSet.size > 0 ? [...excludeSet] : undefined,
+  /* ---- 全局规则 ---- */
+  let globalRule: UpdateRule | undefined
+  if (hasGlobal) {
+    if (policies.isBlacklistMode) {
+      /* 黑名单模式 */
+      if (policies.blacklist.length > 0 || tabIds != null) {
+        globalRule = {
+          id: UA_NET_RULE_ID,
+          condition: {
+            resourceTypes,
+            initiatorDomains: policies.blacklist.length > 0 ? [...policies.blacklist] : undefined,
+            tabIds,
+          },
+          action: {
+            type: 'modifyHeaders' as any,
+            requestHeaders: globalHeaders as any,
+          },
+        }
+      }
+    } else {
+      /* 白名单模式: 排除名单和覆盖域名 */
+      globalRule = {
+        id: UA_NET_RULE_ID,
+        condition: {
+          resourceTypes,
+          excludedInitiatorDomains: [
+            ...policies.whitelist,
+            ...siteEntries.map(([domain]) => domain),
+          ],
+          excludedTabIds,
+        },
+        action: {
+          type: 'modifyHeaders' as any,
+          requestHeaders: globalHeaders as any,
+        },
+      }
     }
   }
 
-  logger.debug('reRequestHeader', 'rules:', rules, '\ncondition:', condition)
+  /* ---- 域名级规则: 每域名一条, 优先级高于全局 ---- */
+  const siteRules: UpdateRule[] = siteEntries.flatMap(([domain, site], i) => {
+    const siteConfig: LocalStorageConfig = {
+      ...config,
+      fp: {
+        ...config.fp,
+        navigator: {
+          ...config.fp.navigator,
+          clientHints: (site.fp!.navigator?.clientHints ?? config.fp.navigator.clientHints) as any,
+          languages: (site.fp!.navigator?.languages ?? config.fp.navigator.languages) as any,
+        },
+      },
+    }
+    const headers = genHeaderRules(siteConfig)
+    if (headers.length === 0) return [];
+    return [{
+      id: SITE_RULE_ID_BASE + i,
+      priority: 2,
+      condition: {
+        resourceTypes,
+        initiatorDomains: [domain],
+      },
+      action: {
+        type: 'modifyHeaders' as any,
+        requestHeaders: headers as any,
+      },
+    }]
+  })
+
+  logger.debug('reRequestHeader', 'globalRule:', globalRule, '\nsiteRules:', siteRules)
 
   /* 更新 SessionRules */
   await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [UA_NET_RULE_ID],
-    addRules: [{
-      id: UA_NET_RULE_ID,
-      condition,
-      action: {
-        type: 'modifyHeaders' as any,
-        requestHeaders: rules,
-      },
-    }],
+    removeRuleIds: [
+      UA_NET_RULE_ID,
+      ...prevSiteIds,
+    ],
+    addRules: globalRule ? [globalRule, ...siteRules] : siteRules,
   }).catch(e => {
     logger.error('reRequestHeader updateSessionRules error:', e)
   })
+}
+
+/** 自定义规则对该域名是否生效: 黑名单模式一直生效, 白名单模式不在排除列表才生效 */
+const isSiteOverride = (policies: LocalStoragePolicies, domain: string) => {
+  if (policies.isBlacklistMode) return true;
+  return !policies.whitelist.includes(domain) && !policies.whitelist.some(w => ('.' + domain).endsWith('.' + w))
 }

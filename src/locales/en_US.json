@@ -29,7 +29,8 @@
     "ip-module": "IP Module",
     "blacklist": "Blacklist",
     "blacklist-in": "In Blacklist",
-    "blacklist-click-in": "Click To Blacklist"
+    "blacklist-click-in": "Click To Blacklist",
+    "site-rules": "Rules"
   },
   "label": {
     "config-file": "Config File",
@@ -94,10 +95,23 @@
       "supported": "Supported Fonts",
       "allow-block": "Allowed / Blocked",
       "search": "Search font..."
+    },
+    "site-config": {
+      "title": "Site config",
+      "desc": "Configure fingerprint items for this domain (and its subdomains). Unset items follow the global config.",
+      "add": "Add custom rule",
+      "edit": "Edit custom rule"
+    },
+    "site-rules": {
+      "paused": "inactive",
+      "desc": "Semantics: in exclude-list mode, a rule applies when the domain is NOT in the exclude list; in inject-list mode, rules always apply.",
+      "rename": "Rename domain",
+      "match-hint": "The rule applies to this domain and its subdomains"
     }
   },
   "type": {
     "default": "Default",
+    "follow": "Follow global",
     "value": "Custom value",
     "page": "Random by Tab Page",
     "browser": "Random by Browser Start",
@@ -118,6 +132,7 @@
       "clientHints": "ClientHints Info",
       "languages": "Browser Language",
       "hardwareConcurrency": "Number of logical processors",
+      "deviceMemory": "Device memory",
       "size": "Screen Size",
       "depth": "Screen Color Depth",
       "timezone": "Timezone",
@@ -152,6 +167,7 @@
         "Custom: separate multiple values with commas, e.g. `en-US,en,zh-CN,zh`. The first value is treated as the preferred language."
       ],
       "hardwareConcurrency": "Number of logical processors.",
+      "deviceMemory": "Device memory size in GB (`navigator.deviceMemory`), Chromium browsers only",
       "size": "Screen Size.",
       "depth": "Screen Color Depth.",
       "timezone": [
@@ -258,7 +274,8 @@
       "parent-exist": "Parent domain already exists",
       "remove-parent": "Remove this parent domain?",
       "remove-child": "Remove this child domain?",
-      "remove-all": "Clear all domains?"
+      "remove-all": "Clear all domains?",
+      "add-parent": "A rule for a subdomain of this domain exists. Add this domain too?"
     },
     "site-cleanup": {
       "current-unavailable": "Current site unavailable",

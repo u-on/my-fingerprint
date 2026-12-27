@@ -29,7 +29,8 @@
     "more": "更多",
     "fp-record": "指纹",
     "iframe-record": "内嵌框架",
-    "ip-module": "IP 模块"
+    "ip-module": "IP 模块",
+    "site-rules": "自定义规则"
   },
   "label": {
     "config-file": "配置文件",
@@ -94,10 +95,23 @@
       "supported": "支持字体",
       "allow-block": "允许 / 禁用",
       "search": "搜索字体"
+    },
+    "site-config": {
+      "title": "网站配置",
+      "desc": "为该域名(含子域名)单独配置指纹项。未设置的项跟随全局配置。",
+      "add": "添加自定义规则",
+      "edit": "编辑自定义规则"
+    },
+    "site-rules": {
+      "paused": "未生效",
+      "desc": "生效语义：仅排除网站列表模式下，域名不在排除列表时规则生效；仅注入网站列表模式下，规则一直生效。",
+      "rename": "修改域名",
+      "match-hint": "规则作用于该域名及其子域名"
     }
   },
   "type": {
     "default": "系统值",
+    "follow": "跟随全局",
     "value": "自定义值",
     "page": "每个标签页随机值",
     "browser": "每次启动浏览器随机值",
@@ -118,6 +132,7 @@
       "clientHints": "ClientHints信息",
       "languages": "浏览器语言",
       "hardwareConcurrency": "逻辑处理器数量",
+      "deviceMemory": "内存大小",
       "size": "屏幕尺寸",
       "depth": "屏幕色彩深度",
       "timezone": "时区",
@@ -152,6 +167,7 @@
         "自定义：多个值用逗号分隔，首个值作为首选语言，例如`zh-CN,zh,en-US,en`"
       ],
       "hardwareConcurrency": "逻辑处理器数量",
+      "deviceMemory": "设备内存大小(GB), 对应 `navigator.deviceMemory`, 仅 Chrome 系浏览器有效",
       "size": "屏幕尺寸",
       "depth": "屏幕颜色深度",
       "timezone": [
@@ -258,7 +274,8 @@
       "parent-exist": "父域名已存在",
       "remove-parent": "是否移除对应的父域名",
       "remove-child": "是否移对应的除子域名",
-      "remove-all": "是否清空当前域名列表"
+      "remove-all": "是否清空当前域名列表",
+      "add-parent": "已存在该域名的子域名规则，是否同时添加？"
     },
     "site-cleanup": {
       "current-unavailable": "当前站点不可用",

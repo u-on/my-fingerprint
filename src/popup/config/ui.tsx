@@ -8,7 +8,7 @@ import TipIcon from "@/components/data/tip-icon"
 import { HookType } from '@/types/enum'
 import { cn } from "@/utils/style"
 
-const useHookTypeOptions = (types: HookType[], name?: string) => {
+const useHookTypeOptions = (types: HookType[], name?: string, follow?: boolean) => {
   const [t, i18n] = useTranslation()
 
   const makeLable = (value: HookType) => {
@@ -20,6 +20,14 @@ const useHookTypeOptions = (types: HookType[], name?: string) => {
 
   const options = useMemo(() => {
     return [
+      follow && {
+        label: <span>{t('g.special')}</span>,
+        title: 'special',
+        options: [{
+          value: HookType.follow,
+          label: t('type.' + HookType[HookType.follow]),
+        }],
+      },
       {
         label: <span>{t('g.preset')}</span>,
         title: 'preset',
@@ -39,7 +47,7 @@ const useHookTypeOptions = (types: HookType[], name?: string) => {
         }],
       }
     ].filter(v => !!v)
-  }, [types, i18n.language])
+  }, [types, i18n.language, follow])
 
   return options as SelectProps['options']
 }
@@ -52,13 +60,13 @@ export const HookModeSelector = ({ types, defaultValue, className }: {
   defaultValue?: any
   className?: string
 }) => {
-  const { name, mode, setType, setValue } = useHookMode()
-  const options = useHookTypeOptions(types ?? [], name)
+  const { name, mode, setType, setValue, follow } = useHookMode()
+  const options = useHookTypeOptions(types ?? [], name, follow)
 
   return <Select<HookType>
     className={cn(dotStyles.base, className)}
     options={options}
-    value={mode?.type ?? HookType.default}
+    value={mode?.type ?? (follow ? HookType.follow : HookType.default)}
     onChange={(t) => {
       if (t === HookType.value) {
         setValue(defaultValue)
@@ -90,13 +98,13 @@ export const HookModeCard = ({ axis = 'y', color = 'base', tags, isDescArray, ch
   children?: React.ReactNode
 }) => {
   const [t] = useTranslation()
-  const { name, mode } = useHookMode()
+  const { name, mode } = useHookMode() as { name: string, mode?: HookMode }
 
   const Item = axis === 'y' ? ConfigItemY : ConfigItemX
 
   return <Item
     label={t('item.title.' + name)}
-    className={mode?.type === HookType.default ? '' : dotStyles[color]}
+    className={mode?.type === HookType.default || (mode?.type as number) === HookType.follow ? '' : dotStyles[color]}
     endContent={<TipIcon.Question content={
       <ConfigDesc
         tags={tags}

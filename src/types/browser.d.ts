@@ -17,3 +17,7 @@ declare var TrustedTypePolicy: {
   prototype: TrustedTypePolicy;
   new(name: string, policy: string): TrustedTypePolicy;
 } | undefined
+/* navigator.deviceMemory (非标准, 仅 Chromium) */
+interface Navigator {
+  deviceMemory?: number;
+}

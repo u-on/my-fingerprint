@@ -7,21 +7,26 @@ import { HookType } from "@/types/enum";
 export const {
   Provider: HookModeProvider,
   useCtx: useHookMode,
-} = createHookContext(({ obj, name }: {
+} = createHookContext(({ obj, name, onSave, follow }: {
   obj: object
   name: HookFingerprintKey
+  /** 修改时的保存回调, 缺省保存全局 config */
+  onSave?: () => void
+  /** 域名级规则模式: 选项含「跟随全局」且为默认值 */
+  follow?: boolean
 }) => {
   const [version, setVersion] = useState(0);
-  const { saveConfig } = useStorageStore(useShallow((s) => ({ saveConfig: s.saveConfig })))
+  const storeSaveConfig = useStorageStore(useShallow((s) => ({ saveConfig: s.saveConfig }))).saveConfig
 
   const update = () => {
-    saveConfig();
+    (onSave ?? storeSaveConfig)();
     setVersion(v => v + 1);
   }
 
   return {
     version,
     name,
+    follow,
     mode: (obj as any)?.[name] as HookMode | undefined,
     value: (obj as any)?.[name]?.value,
     update,

@@ -55,7 +55,7 @@ export const reIpInfoAlarm = async (prev?: DeepPartial<LocalStorage>, next?: Dee
   reIpInfo()
 }
 
-const makeNavigatorConfig = (storage: LocalStorage, languages?: string[]) => {
+const makeNavigatorConfig = (storage: LocalStorage, languages?: string[]): DeepPartial<HookFingerprint> | undefined => {
   const fp = storage.config.fp
   const action = storage.config.action.ipInfo;
 
@@ -86,7 +86,7 @@ const makeNavigatorConfig = (storage: LocalStorage, languages?: string[]) => {
   }
 }
 
-const makeTimezoneConfig = (storage: LocalStorage, timezone?: string, languages?: string[]) => {
+const makeTimezoneConfig = (storage: LocalStorage, timezone?: string, languages?: string[]): DeepPartial<HookFingerprint> | undefined => {
   const fp = storage.config.fp
   const action = storage.config.action.ipInfo;
 

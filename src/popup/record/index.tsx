@@ -31,11 +31,11 @@ export const NoticePanel = ({ tab }: NoticePanelProps) => {
     const pullData = () => {
       /* fp notice */
       sendToTab(tabId, { type: 'notice.get.fp' })
-        .then((data) => setFpNotice(data))
+        .then((data) => setFpNotice(data ?? {}))
         .catch(() => { })
       /* iframe notice */
       sendToTab(tabId, { type: 'notice.get.iframe' })
-        .then((data) => setIframeNotice(data))
+        .then((data) => setIframeNotice(data ?? {}))
         .catch(() => { })
     }
 

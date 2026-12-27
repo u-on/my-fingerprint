@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import Application from './App'
+import ErrorBoundary from './components/ErrorBoundary'
 import './index.css'
 import '@/locales'
 import { App, ConfigProvider } from 'antd'
@@ -15,7 +16,9 @@ function MainApp() {
 
   return <ConfigProvider theme={prefs.getThemeConfig()} direction={prefs.language === 'ar-EG' ? 'rtl' : 'ltr'}>
     <App>
-      <Application />
+      <ErrorBoundary>
+        <Application />
+      </ErrorBoundary>
     </App>
   </ConfigProvider>
 }

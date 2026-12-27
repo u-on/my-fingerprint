@@ -7,4 +7,5 @@ export enum HookType {
   global = 5,  // 根据全局种子随机
   enabled = 6,  // 启用
   disabled = 7,  // 禁用
+  follow = 8,  // 跟随全局(仅域名级规则, 不覆盖)
 }

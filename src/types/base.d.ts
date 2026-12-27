@@ -19,6 +19,7 @@ declare enum HookType {
   global = 5,  // 根据全局种子随机
   enabled = 6,  // 启用
   disabled = 7,  // 禁用
+  follow = 8,  // 跟随全局(仅域名级规则)
 }
 
 type DefaultHookMode = {
@@ -44,6 +45,12 @@ type DisableHookMode = {
 
 type EnableHookMode = {
   type: HookType.enabled
+  tag?: string
+}
+
+/** 跟随全局(仅域名级规则的 draft 值, 不写入存储, stripDefault 时剔除) */
+type FollowHookMode = {
+  type: HookType.follow
   tag?: string
 }
 

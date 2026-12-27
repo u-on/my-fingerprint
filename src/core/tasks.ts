@@ -197,7 +197,7 @@ export const hookTasks: HookTask[] = [
       const fps = conf.fp.navigator;
 
       useDisownKeys(gthis.navigator, [
-        'userAgent', 'appVersion', 'platform', 'userAgentData' as any, 'language', 'languages', 'hardwareConcurrency',
+        'userAgent', 'appVersion', 'platform', 'userAgentData' as any, 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
       ]);
 
       const prototype = (gthis.Navigator ?? gthis.WorkerNavigator).prototype;
@@ -232,9 +232,9 @@ export const hookTasks: HookTask[] = [
 
       /* other */
       useGetterProxy([prototype, gthis.navigator], [
-        'languages', 'hardwareConcurrency',
-      ], (key, getter) => {
-        const value: any = useHookMode(fps[key] as any).value
+        'languages', 'hardwareConcurrency', 'deviceMemory',
+      ] as (keyof Navigator)[], (key, getter) => {
+        const value: any = useHookMode((fps as any)[key]).value
         if (value == null) return;
         return {
           apply(target, thisArg: Navigator, args: any) {

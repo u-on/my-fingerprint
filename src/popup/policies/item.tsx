@@ -4,6 +4,7 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons';
 import { useState } from 'react';
+import { SiteConfigEntry } from "./site-config";
 
 export type WhitelistItemProps = {
   item: string
@@ -23,14 +24,17 @@ export const WhitelistItem = ({ item, filterValue, onDelete }: WhitelistItemProp
     onMouseEnter={() => setActive(true)}
     onMouseLeave={() => setActive(false)}>
     <div className="flex-1 min-w-0">
-      <Highlight 
-        className='font-mono truncate block' 
-        text={item} 
-        keyword={filterValue} 
-        ignoreCase 
+      <Highlight
+        className='font-mono truncate block'
+        text={item}
+        keyword={filterValue}
+        ignoreCase
       />
     </div>
-    {active && <Button className='float-end' type='text' size='small' danger icon={<DeleteOutlined />} onClick={() => onDelete?.(item)} />}
+    {active && <div className='float-end flex items-center'>
+      <SiteConfigEntry domain={item} />
+      <Button className='float-end' type='text' size='small' danger icon={<DeleteOutlined />} onClick={() => onDelete?.(item)} />
+    </div>}
   </section>
 }
 
