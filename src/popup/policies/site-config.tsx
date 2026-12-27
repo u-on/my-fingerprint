@@ -2,11 +2,11 @@ import { useEffect, useState } from "react"
 import { Button, Modal } from "antd"
 import { SettingOutlined } from '@ant-design/icons'
 import { useTranslation } from "react-i18next"
-import { HookType } from '@/types/enum'
 import { useStorageStore } from "../stores/storage"
 import { useShallow } from "zustand/shallow"
 import SiteFpConfigGroup from "./site-fp"
 import { genDefaultFp } from "./site-fp-default"
+import { stripSiteFollow } from "@/utils/site-config"
 
 export type SiteConfigModalProps = {
   domain?: string
@@ -41,15 +41,15 @@ export const SiteConfigModal = ({ domain, open, onClose }: SiteConfigModalProps)
 
   const onSave = () => {
     if (!policies || !domain || !draft) return;
-    policies.sites = policies.sites ?? {}
-    const cleaned = stripDefault(draft)
-    if (Object.keys(cleaned).length === 0) {
-      delete policies.sites[domain]
-    } else {
-      const prev = policies.sites[domain]
-      policies.sites[domain] = { enable: prev?.enable !== false, fp: cleaned }
+    const cleaned = stripSiteFollow(draft)
+    const hasFp = Object.keys(cleaned).length > 0
+    const prev = policies.sites?.[domain]
+    /* 新规则若未做任何覆盖则不落库; 已有规则保留占位与 enable 开关 */
+    if (prev || hasFp) {
+      const next = { ...(policies.sites ?? {}), [domain]: { enable: prev?.enable !== false, fp: hasFp ? cleaned : undefined } }
+      policies.sites = next
+      savePolicies()
     }
-    savePolicies()
     onClose()
   }
 
@@ -91,26 +91,6 @@ export const SiteConfigEntry = ({ domain }: { domain: string }) => {
       }} />
     <SiteConfigModal domain={domain} open={open} onClose={() => setOpen(false)} />
   </>
-}
-
-/**
- * 递归剔除 follow(跟随全局) 项与空对象, 只保留有效覆盖
- * default(系统值) 是显式覆盖, 保留
- */
-const stripDefault = (fp: any): any => {
-  const res: any = {}
-  if (!fp || typeof fp !== 'object') return res;
-  for (const key of Object.keys(fp)) {
-    const v = fp[key];
-    if (!v || typeof v !== 'object') continue;
-    if ('type' in v) {
-      if (v.type !== HookType.follow) res[key] = v;
-    } else {
-      const sub = stripDefault(v);
-      if (Object.keys(sub).length > 0) res[key] = sub;
-    }
-  }
-  return res;
 }
 
 export default SiteConfigModal

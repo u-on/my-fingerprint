@@ -14,13 +14,13 @@ function MainApp() {
     prefs.initLanguage()
   }, [])
 
-  return <ConfigProvider theme={prefs.getThemeConfig()} direction={prefs.language === 'ar-EG' ? 'rtl' : 'ltr'}>
-    <App>
-      <ErrorBoundary>
+  return <ErrorBoundary>
+    <ConfigProvider theme={prefs.getThemeConfig()} direction={prefs.language === 'ar-EG' ? 'rtl' : 'ltr'}>
+      <App>
         <Application />
-      </ErrorBoundary>
-    </App>
-  </ConfigProvider>
+      </App>
+    </ConfigProvider>
+  </ErrorBoundary>
 }
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(

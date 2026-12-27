@@ -1,116 +1,138 @@
-import { test } from 'node:test';
-import assert from 'node:assert';
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 
 /**
- * 按域名覆盖配置的核心合并逻辑自检
- * 镜像 src/core/index.ts 的 mergeFp / stripDefault 规则:
- * HookMode 对象(含 type 字段)整体替换, 普通对象递归合并
+ * 直接打包并测试真实源码模块(src/utils/site-config.ts), 不复制被测逻辑。
+ * 输出到系统临时目录, 测试结束后清理。
  */
+let tmpDir;
+let mod;
 
-const mergeFp = (target, source) => {
-  if (typeof source !== 'object' || source === null) return target;
-  if (typeof target !== 'object' || target === null) return target;
-  const result = { ...target };
-  for (const key of Object.keys(source)) {
-    const sv = source[key];
-    if (typeof sv !== 'object' || sv === null) continue;
-    if ('type' in sv) {
-      if (sv.type === 8) continue; // HookType.follow
-      result[key] = sv;
-    } else {
-      result[key] = mergeFp(target[key], sv);
-    }
-  }
-  return result;
-};
-
-const stripDefault = (fp) => {
-  const res = {};
-  if (!fp || typeof fp !== 'object') return res;
-  for (const key of Object.keys(fp)) {
-    const v = fp[key];
-    if (!v || typeof v !== 'object') continue;
-    if ('type' in v) {
-      if (v.type !== 8) res[key] = v; // 8 = HookType.follow(跟随全局)
-    } else {
-      const sub = stripDefault(v);
-      if (Object.keys(sub).length > 0) res[key] = sub;
-    }
-  }
-  return res;
-};
-
-/** 镜像 src/core/index.ts 的 matchSiteDomain: 自身或最长父域匹配 */
-const matchSiteDomain = (sites, host) => {
-  if (!sites || !host) return undefined;
-  if (sites[host]) return host;
-  let best;
-  for (const domain of Object.keys(sites)) {
-    if (!domain) continue;
-    if (('.' + host).endsWith('.' + domain)) {
-      if (!best || domain.length > best.length) best = domain;
-    }
-  }
-  return best;
-};
-
-test('matchSiteDomain: 精确匹配与子域名匹配', () => {
-  const sites = { 'example.com': 1, 'a.example.com': 2, 'other.org': 3 };
-  assert.equal(matchSiteDomain(sites, 'example.com'), 'example.com');       // 自身
-  assert.equal(matchSiteDomain(sites, 'a.example.com'), 'a.example.com');   // 精确优先
-  assert.equal(matchSiteDomain(sites, 'b.a.example.com'), 'a.example.com'); // 最长父域
-  assert.equal(matchSiteDomain(sites, 'sub.example.com'), 'example.com');   // 父域
-  assert.equal(matchSiteDomain(sites, 'notexample.com'), undefined);        // 非后缀不算子域
-  assert.equal(matchSiteDomain(sites, 'example.org'), undefined);           // 不匹配
+before(async () => {
+  tmpDir = await mkdtemp(join(tmpdir(), 'myfp-site-config-'));
+  const out = join(tmpDir, 'site-config.mjs');
+  await build({
+    entryPoints: [resolve('src/utils/site-config.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: out,
+    define: { __LOG_PREFIX_FILE_PATH__: '"test"' },
+  });
+  mod = await import(pathToFileURL(out).href);
 });
 
-test('mergeFp: HookMode 整体替换, 未覆盖项保留全局', () => {
+after(async () => {
+  if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
+});
+
+test('matchSiteDomain: 精确匹配、最长父域与子域边界', async () => {
+  const { matchSiteDomain } = mod;
+  const sites = { 'example.com': { enable: true }, 'a.example.com': { enable: true }, 'other.org': { enable: true } };
+  assert.equal(matchSiteDomain(sites, 'example.com'), 'example.com');
+  assert.equal(matchSiteDomain(sites, 'a.example.com'), 'a.example.com');
+  assert.equal(matchSiteDomain(sites, 'b.a.example.com'), 'a.example.com');
+  assert.equal(matchSiteDomain(sites, 'sub.example.com'), 'example.com');
+  assert.equal(matchSiteDomain(sites, 'notexample.com'), undefined);
+  assert.equal(matchSiteDomain(sites, 'example.org'), undefined);
+});
+
+test('isValidRuleDomain: 拒绝原型污染键与非法域名', async () => {
+  const { isValidRuleDomain } = mod;
+  assert.equal(isValidRuleDomain('__proto__'), false);
+  assert.equal(isValidRuleDomain('constructor'), false);
+  assert.equal(isValidRuleDomain('prototype'), false);
+  assert.equal(isValidRuleDomain(''), false);
+  assert.equal(isValidRuleDomain('example.com'), true);
+  assert.equal(isValidRuleDomain('sub.example.com'), true);
+});
+
+test('mergeSiteFp: HookMode 整体替换, follow 不覆盖, 不修改原对象', async () => {
+  const { mergeSiteFp } = mod;
   const globalFp = {
-    navigator: { languages: { type: 5 }, hardwareConcurrency: { type: 0 } },
+    navigator: { clientHints: { type: 1, value: { ua: 'global' } }, languages: { type: 5 } },
     other: { timezone: { type: 1, value: { zone: 'UTC' } }, canvas: { type: 2 } },
   };
   const siteFp = {
-    navigator: { languages: { type: 1, value: ['en-US'] } },
-    other: {},
+    navigator: { clientHints: { type: 8 } }, // follow -> 保留全局 value
   };
-  const merged = mergeFp(globalFp, siteFp);
-  assert.deepEqual(merged.navigator.languages, { type: 1, value: ['en-US'] });
-  assert.deepEqual(merged.navigator.hardwareConcurrency, { type: 0 }); // 保留全局
-  assert.deepEqual(merged.other.timezone, { type: 1, value: { zone: 'UTC' } }); // 保留全局
-  assert.deepEqual(merged.other.canvas, { type: 2 }); // 保留全局
-  // 原对象不被修改
-  assert.deepEqual(globalFp.navigator.languages, { type: 5 });
+  const merged = mergeSiteFp(globalFp, siteFp);
+  assert.deepEqual(merged.navigator.clientHints, { type: 1, value: { ua: 'global' } });
+  assert.deepEqual(merged.navigator.languages, { type: 5 });
+  assert.deepEqual(merged.other.canvas, { type: 2 });
+  assert.deepEqual(globalFp.navigator.clientHints, { type: 1, value: { ua: 'global' } });
 });
 
-test('stripDefault: 剔除 follow(跟随全局), 保留 default(系统值覆盖)', () => {
-  const draft = {
+test('mergeSiteFp: default(系统值) 显式覆盖全局 value', async () => {
+  const { mergeSiteFp } = mod;
+  const globalFp = { navigator: { clientHints: { type: 1, value: { ua: 'global' } } } };
+  const merged = mergeSiteFp(globalFp, { navigator: { clientHints: { type: 0 } } });
+  assert.deepEqual(merged.navigator.clientHints, { type: 0 });
+});
+
+test('mergeSiteFp: 忽略 __proto__/constructor/prototype 键, 不污染原型', async () => {
+  const { mergeSiteFp } = mod;
+  const malicious = JSON.parse('{"__proto__": {"polluted": true}, "constructor": {"x": 1}, "navigator": {"languages": {"type": 1, "value": ["en"]}}}');
+  const merged = mergeSiteFp({}, malicious);
+  assert.equal({}.polluted, undefined);
+  assert.equal(({}).x, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, '__proto__'), false);
+  assert.deepEqual(merged.navigator.languages, { type: 1, value: ['en'] });
+});
+
+test('stripSiteFollow: 剔除 follow 与空组, 保留 default', async () => {
+  const { stripSiteFollow } = mod;
+  const cleaned = stripSiteFollow({
     navigator: { languages: { type: 1, value: ['ja-JP'] }, hardwareConcurrency: { type: 8 } },
     other: { timezone: { type: 0 }, canvas: { type: 4 } },
-    screen: { size: { type: 8 }, depth: { type: 8 } }, // 整层 follow -> 被剔除
-  };
-  const cleaned = stripDefault(draft);
+    screen: { size: { type: 8 }, depth: { type: 8 } },
+  });
   assert.deepEqual(cleaned, {
     navigator: { languages: { type: 1, value: ['ja-JP'] } },
-    other: { timezone: { type: 0 }, canvas: { type: 4 } }, // default 保留: 强制系统值
+    other: { timezone: { type: 0 }, canvas: { type: 4 } },
   });
-  assert.equal(Object.keys(cleaned).includes('screen'), false);
+  assert.deepEqual(stripSiteFollow({ navigator: { languages: { type: 8 } } }), {});
 });
 
-test('stripDefault: 全 follow 返回空对象(保存时删除条目)', () => {
-  const cleaned = stripDefault({ navigator: { languages: { type: 8 } }, other: { canvas: { type: 8 } } });
-  assert.deepEqual(cleaned, {});
+test('isSiteOverride: 黑名单一直生效, 白名单仅在目标 host 未被排除时生效, 空 fp/禁用不生效', async () => {
+  const { isSiteOverride, shouldHookHost } = mod;
+  const ps = {
+    isBlacklistMode: false,
+    whitelist: ['excluded.com'],
+    blacklist: [],
+    sites: {
+      'sub.excluded.com': { enable: true, fp: { other: { canvas: { type: 1 } } } },
+      'open.com': { enable: true, fp: { other: { canvas: { type: 1 } } } },
+      'off.com': { enable: false, fp: { other: { canvas: { type: 1 } } } },
+      'empty.com': { enable: true },
+    },
+  };
+  assert.equal(isSiteOverride(ps, 'sub.excluded.com'), false);
+  assert.equal(isSiteOverride(ps, 'open.com'), true);
+  assert.equal(isSiteOverride(ps, 'off.com'), false);
+  assert.equal(isSiteOverride(ps, 'empty.com'), false);
+
+  // shouldHookHost 用 frame 自身的 host: 跨源 iframe 不被顶层域名规则误命中
+  assert.equal(shouldHookHost(ps, 'sub.excluded.com'), false);
+  assert.equal(shouldHookHost(ps, 'sub.open.com'), true);
+
+  const bps = { isBlacklistMode: true, whitelist: [], blacklist: ['listed.com'], sites: ps.sites };
+  assert.equal(isSiteOverride(bps, 'sub.open.com'), true);
+  assert.equal(shouldHookHost(bps, 'sub.open.com'), true);   // 名单外但命中生效的自定义规则
+  assert.equal(shouldHookHost(bps, 'listed.com'), true);
+  assert.equal(shouldHookHost(bps, 'unrelated.net'), false);
 });
 
-test('mergeFp: follow 项不覆盖全局配置', () => {
-  const globalFp = {
-    navigator: { languages: { type: 5 } },
-    other: { timezone: { type: 8 } },
-  };
-  const siteFp = {
-    navigator: { languages: { type: 8 } },
-    other: { timezone: { type: 1, value: { zone: 'UTC' } } },
-  };
-  const merged = mergeFp(globalFp, siteFp);
-  assert.deepEqual(merged.navigator.languages, { type: 5 }); // follow -> 保留全局
-  assert.deepEqual(merged.other.timezone, { type: 1, value: { zone: 'UTC' } }); // value -> 覆盖
+test('sanitizeSites: 过滤非法域名/非法 fp 并剥离 __proto__, 保留合法 enable/fp', async () => {
+  const { sanitizeSites } = mod;
+  const input = JSON.parse('{"__proto__": {"x": 1}, "ok.com": {"enable": true, "fp": {"other": {"canvas": {"type": 1}}}}, "bad.com": {"enable": true, "fp": "nope"}}');
+  const res = sanitizeSites(input);
+  assert.deepEqual(Object.keys(res), ['ok.com']);
+  assert.equal(res['ok.com'].enable, true);
+  assert.deepEqual(res['ok.com'].fp, { other: { canvas: { type: 1 } } });
 });

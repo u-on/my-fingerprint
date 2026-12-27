@@ -7,6 +7,7 @@ import { logManager } from "@/utils/log";
 import { setWebRTCPolicy } from "./privacy";
 import { domainMergeDedup } from "@/utils/url";
 import { reIpInfoAlarm } from "./ip-info";
+import { sanitizeSites } from "@/utils/site-config";
 
 let mContent: LocalStorageContext | undefined
 
@@ -107,6 +108,7 @@ function deepMerge<T>(target: T, source: DeepPartial<T>): T {
   const result: any = Array.isArray(target) ? [...target] : { ...target };
 
   for (const key of Object.keys(source)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const srcVal = (source as any)[key];
     const tgtVal = (target as any)[key];
 
@@ -129,20 +131,6 @@ function deepMerge<T>(target: T, source: DeepPartial<T>): T {
   return result;
 }
 
-
-/**
- * 清理域名级配置: 移除无效条目(fp 可以缺省, 表示尚未配置覆盖)
- */
-function sanitizeSites(sites: Record<string, SiteConfig> | undefined): Record<string, SiteConfig> {
-  const res: Record<string, SiteConfig> = {}
-  if (!sites || typeof sites !== 'object') return res;
-  for (const [domain, site] of Object.entries(sites)) {
-    if (!domain || !site || typeof site !== 'object') continue;
-    if (site.fp != null && typeof site.fp !== 'object') continue;
-    res[domain] = { enable: site.enable !== false, fp: site.fp };
-  }
-  return res;
-}
 
 /**
  * 初始化默认配置
@@ -262,8 +250,9 @@ export const updateContext = async (v: DeepPartial<LocalStorage>) => {
       ...storage.policies,
       ...v.policies,
       /* sites 整体替换: popup 发来的是完整 sites 状态(支持删除域名) */
-      sites: (v.policies.sites as Record<string, SiteConfig> | undefined)
-        ?? storage.policies.sites,
+      sites: v.policies.sites !== undefined
+        ? sanitizeSites(v.policies.sites as Record<string, SiteConfig>)
+        : storage.policies.sites,
     }
   }
 
@@ -330,10 +319,10 @@ export const importContext = async (data: DeepPartial<LocalStorage>) => {
     isUpdate = true
     conf.policies = {
       ...conf.policies,
-      sites: {
+      sites: sanitizeSites({
         ...storage.policies.sites,
         ...data.policies.sites,
-      } as Record<string, SiteConfig>,
+      }),
     }
   }
 

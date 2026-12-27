@@ -7,6 +7,7 @@ import { useStorageStore } from "../stores/storage"
 import { useShallow } from "zustand/shallow"
 import { Highlight } from '@/components/data/highlight'
 import { existParentDomain, existChildDomain } from "@/utils/base"
+import { isValidRuleDomain } from "@/utils/site-config"
 import SiteConfigModal from "./site-config"
 
 /**
@@ -41,11 +42,12 @@ export const SiteRulesView = ({ msgApi }: { msgApi?: import("antd/es/message/int
     return domains.filter((item) => item.includes(filterValue))
   }, [version, domains, filterValue])
 
-  /* 规则是否实际生效(列表模式决定), 域名或其父域被排除则不生效 */
+  /* 规则是否实际生效(已配置覆盖且未被列表模式排除) */
   const isEffective = (domain: string) => {
-    if (!policies) return false;
+    const site = policies?.sites?.[domain]
+    if (!site?.fp || Object.keys(site.fp).length === 0) return false;
     if (isBlacklistMode) return true;
-    return !existParentDomain(policies.whitelist, domain)
+    return !existParentDomain(policies!.whitelist, domain)
   }
 
   const addItemHelper = () => {
@@ -53,6 +55,10 @@ export const SiteRulesView = ({ msgApi }: { msgApi?: import("antd/es/message/int
     try {
       const url = new URL(`http://${addValue}`)
       const host = url.hostname
+      if (!isValidRuleDomain(host)) {
+        msgApi?.error(t('tip.action.input-hostname'))
+        return;
+      }
       if (domains.includes(host)) {
         msgApi?.error(t('tip.domain.exist'))
       } else if (existParentDomain(domains, host)) {
@@ -68,13 +74,10 @@ export const SiteRulesView = ({ msgApi }: { msgApi?: import("antd/es/message/int
     }
   }
 
+  /* 先打开编辑弹窗, 保存时才真正写入 policies.sites(取消不残留空规则) */
   const addItem = (item: string) => {
-    if (!policies) return;
-    policies.sites = policies.sites ?? {}
-    policies.sites[item] = { enable: true, fp: undefined }
+    if (!policies || !isValidRuleDomain(item)) return;
     setAddValue('')
-    savePolicies()
-    /* 添加后直接打开编辑 */
     openEdit(item)
   }
 
@@ -108,6 +111,7 @@ export const SiteRulesView = ({ msgApi }: { msgApi?: import("antd/es/message/int
     if (!policies?.sites || !renameItem) return;
     try {
       const host = new URL(`http://${renameValue}`).hostname || renameValue.trim()
+      if (!isValidRuleDomain(host)) throw new Error('invalid domain')
       if (!host || host === renameItem) {
         setRenameItem(undefined)
         return;
@@ -130,6 +134,7 @@ export const SiteRulesView = ({ msgApi }: { msgApi?: import("antd/es/message/int
   return <section className="h-full flex flex-col gap-2">
     <div className="h-full flex flex-col rounded-lg bg-[--ant-color-bg-container]">
       <p className="px-2 pt-1 text-xs text-[--ant-color-text-tertiary]">{t('label.site-rules.match-hint')}</p>
+      <p className="px-2 pb-1 text-xs text-[--ant-color-text-tertiary]">{t('label.site-rules.desc')}</p>
       <Space_Compact_Add
         debounceSetFilterValue={debounceSetFilterValue}
         addValue={addValue}

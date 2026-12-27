@@ -14,7 +14,9 @@
     "apply": "적용",
     "local": "로컬",
     "online": "온라인",
-    "reset": "초기화"
+    "reset": "초기화",
+    "retry": "다시 시도",
+    "reload": "새로 고침"
   },
   "e": {
     "enabled": "확장 프로그램 활성화됨",
@@ -33,6 +35,9 @@
     "site-rules": "사용자 규칙"
   },
   "label": {
+    "error-boundary": {
+      "title": "페이지 오류가 발생했습니다"
+    },
     "config-file": "설정 파일",
     "config-import": "설정 가져오기",
     "config-export": "설정 내보내기",

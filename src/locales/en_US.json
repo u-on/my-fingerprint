@@ -14,7 +14,9 @@
     "apply": "Apply",
     "local": "Local",
     "online": "Online",
-    "reset": "Reset"
+    "reset": "Reset",
+    "retry": "Retry",
+    "reload": "Reload"
   },
   "e": {
     "enabled": "Extension Enabled",
@@ -33,6 +35,9 @@
     "site-rules": "Rules"
   },
   "label": {
+    "error-boundary": {
+      "title": "Something went wrong"
+    },
     "config-file": "Config File",
     "config-import": "Import Config",
     "config-export": "Export Config",

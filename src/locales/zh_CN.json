@@ -14,7 +14,9 @@
     "apply": "应用",
     "local": "本地",
     "online": "在线",
-    "reset": "重置"
+    "reset": "重置",
+    "retry": "重试",
+    "reload": "重新加载"
   },
   "e": {
     "enabled": "扩展已开启",
@@ -33,6 +35,9 @@
     "site-rules": "自定义规则"
   },
   "label": {
+    "error-boundary": {
+      "title": "页面出错了"
+    },
     "config-file": "配置文件",
     "config-import": "导入配置",
     "config-export": "导出配置",

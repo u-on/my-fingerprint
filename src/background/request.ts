@@ -3,6 +3,7 @@ import { HookType } from '@/types/enum'
 import { isDefaultMode } from "@/utils/storage"
 import { logManager } from '@/utils/log';
 import { getBrowserInfo } from "@/utils/browser";
+import { isSiteOverride, mergeSiteConfig } from "@/utils/site-config";
 
 const logger = logManager.createLogger(__LOG_PREFIX_FILE_PATH__);
 
@@ -10,7 +11,14 @@ type RuleHeader = chrome.declarativeNetRequest.ModifyHeaderInfo
 type UpdateRule = chrome.declarativeNetRequest.Rule
 
 const UA_NET_RULE_ID = 1
-const SITE_RULE_ID_BASE = 100  // 域名级规则 id 从此开始
+const SITE_RULE_ID_BASE = 100
+
+const UA_HEADERS = [
+  "User-Agent", "Sec-Ch-Ua-Arch", "Sec-Ch-Ua-Bitness", "Sec-Ch-Ua-Platform",
+  "Sec-Ch-Ua-Platform-Version", "Sec-Ch-Ua-Mobile", "Sec-Ch-Ua-Model",
+  "Sec-Ch-Ua-Form-Factors", "Sec-Ch-Ua-Full-Version", "Sec-Ch-Ua", "Sec-Ch-Ua-Full-Version-List",
+]
+const LANG_HEADERS = ["Accept-Language"]  // 域名级规则 id 从此开始
 
 const MEMORY = {
   browser: getBrowserInfo(),
@@ -100,8 +108,12 @@ const genHeaderRules = (config: LocalStorageConfig): readonly RuleHeader[] => {
 /** 域名覆盖配置是否包含请求头相关项(UA/语言); follow(跟随全局)视为未覆盖 */
 const isSiteHookNetRequest = (siteFp: NonNullable<SiteConfig['fp']>) => {
   return [siteFp.navigator?.clientHints, siteFp.navigator?.languages]
-    .some(m => m != null && m.type !== HookType.default && (m.type as number) !== HookType.follow)
+    .some(m => m != null && (m.type as number) !== HookType.follow)
 }
+
+/** 为 default(强制系统值) 生成 remove 规则, 覆盖全局可能存在的自定义 set 规则, 防止泄漏或串用 */
+const removeHeaders = (names: string[]): RuleHeader[] =>
+  names.map(header => ({ header, operation: "remove" as chrome.declarativeNetRequest.HeaderOperation }))
 
 /**
  * 删除请求头规则
@@ -212,18 +224,16 @@ export const reRequestHeader = async ({
 
   /* ---- 域名级规则: 每域名一条, 优先级高于全局 ---- */
   const siteRules: UpdateRule[] = siteEntries.flatMap(([domain, site], i) => {
-    const siteConfig: LocalStorageConfig = {
-      ...config,
-      fp: {
-        ...config.fp,
-        navigator: {
-          ...config.fp.navigator,
-          clientHints: (site.fp!.navigator?.clientHints ?? config.fp.navigator.clientHints) as any,
-          languages: (site.fp!.navigator?.languages ?? config.fp.navigator.languages) as any,
-        },
-      },
-    }
-    const headers = genHeaderRules(siteConfig)
+    const siteConfig = mergeSiteConfig(config, site.fp)
+    const mergedHeaders = genHeaderRules(siteConfig)
+    const siteCh = site.fp?.navigator?.clientHints
+    const siteLang = site.fp?.navigator?.languages
+    // 显式设为 default(系统值) 且合并后不再产出对应头时, 需要 remove 全局 set 规则
+    const extraRemove: RuleHeader[] = [
+      ...(siteCh?.type === HookType.default && !mergedHeaders.some(h => h.header === "User-Agent") ? removeHeaders(UA_HEADERS) : []),
+      ...(siteLang?.type === HookType.default && !mergedHeaders.some(h => h.header === "Accept-Language") ? removeHeaders(LANG_HEADERS) : []),
+    ]
+    const headers = [...mergedHeaders, ...extraRemove]
     if (headers.length === 0) return [];
     return [{
       id: SITE_RULE_ID_BASE + i,
@@ -231,6 +241,7 @@ export const reRequestHeader = async ({
       condition: {
         resourceTypes,
         initiatorDomains: [domain],
+        excludedTabIds,
       },
       action: {
         type: 'modifyHeaders' as any,
@@ -251,10 +262,4 @@ export const reRequestHeader = async ({
   }).catch(e => {
     logger.error('reRequestHeader updateSessionRules error:', e)
   })
-}
-
-/** 自定义规则对该域名是否生效: 黑名单模式一直生效, 白名单模式不在排除列表才生效 */
-const isSiteOverride = (policies: LocalStoragePolicies, domain: string) => {
-  if (policies.isBlacklistMode) return true;
-  return !policies.whitelist.includes(domain) && !policies.whitelist.some(w => ('.' + domain).endsWith('.' + w))
 }

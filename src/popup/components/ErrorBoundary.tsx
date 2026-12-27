@@ -1,4 +1,5 @@
 import React from 'react'
+import i18n from '@/locales'
 
 interface Props {
   children: React.ReactNode
@@ -23,8 +24,11 @@ export default class ErrorBoundary extends React.Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div style={{ padding: 16, textAlign: 'center' }}>
-          <p>页面出错了</p>
-          <button onClick={() => this.setState({ hasError: false })}>重试</button>
+          <p>{i18n.t('label.error-boundary.title')}</p>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+            <button onClick={() => this.setState({ hasError: false })}>{i18n.t('g.retry')}</button>
+            <button onClick={() => window.location.reload()}>{i18n.t('g.reload')}</button>
+          </div>
         </div>
       )
     }

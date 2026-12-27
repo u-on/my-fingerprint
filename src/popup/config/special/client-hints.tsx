@@ -143,7 +143,7 @@ const ClientHintsConfigItem = ({ }: {}) => {
         })),
       },
     ].filter(v => !!v)
-  }, [i18n.language, localPreset])
+  }, [i18n.language, localPreset, follow])
 
   const onChange = (v: OptionType) => {
     if (v === HookType.follow) {

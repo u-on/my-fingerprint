@@ -112,7 +112,7 @@ function Application() {
   }, [version, policies])
 
   const siteRuleCount = useMemo(() => {
-    return policies ? Object.values(policies.sites ?? {}).filter(s => s?.fp).length : 0
+    return policies ? Object.values(policies.sites ?? {}).filter(s => s?.fp && Object.keys(s.fp).length > 0).length : 0
   }, [version, policies])
 
   useEffect(() => {
@@ -160,11 +160,7 @@ function Application() {
   const [ruleModalOpen, setRuleModalOpen] = useState(false)
   const addSiteRule = () => {
     if (!policies || !hostname) return;
-    policies.sites = policies.sites ?? {}
-    if (!policies.sites[hostname]) {
-      policies.sites[hostname] = { enable: true, fp: undefined }
-      savePolicies()
-    }
+    /* 保存时才落库, 取消不残留空规则 */
     setRuleModalOpen(true)
   }
 
@@ -183,7 +179,7 @@ function Application() {
         onClick: addSiteRule,
       },
     ]
-  }, [hostname, version, policies])
+  }, [hostname, version, policies, t])
 
   const tabItems = useMemo<TabsProps['items']>(() => {
     return [
