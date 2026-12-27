@@ -136,3 +136,34 @@ test('sanitizeSites: 过滤非法域名/非法 fp 并剥离 __proto__, 保留合
   assert.equal(res['ok.com'].enable, true);
   assert.deepEqual(res['ok.com'].fp, { other: { canvas: { type: 1 } } });
 });
+
+test('parseDomainList & getSiteDomains: 多分隔符解析、去重与旧数据兼容', async () => {
+  const { parseDomainList, getSiteDomains } = mod;
+  assert.deepEqual(parseDomainList('a.com, b.org；c.net\nd.io、e.com'), ['a.com', 'b.org', 'c.net', 'd.io', 'e.com']);
+  assert.deepEqual(parseDomainList(' a.com , a.com，'), ['a.com']);
+  assert.deepEqual(getSiteDomains({ enable: true }, 'old.com'), ['old.com']);
+  assert.deepEqual(getSiteDomains({ enable: true, domains: ['x.com', 'y.com'] }, 'x.com'), ['x.com', 'y.com']);
+});
+
+test('matchSiteDomain: 多域名规则命中与最长后缀优先', async () => {
+  const { matchSiteDomain } = mod;
+  const sites = {
+    'a.com': { enable: true, domains: ['a.com', 'b.org'] },
+    'sub.b.org': { enable: true },
+  };
+  assert.equal(matchSiteDomain(sites, 'b.org'), 'a.com');
+  assert.equal(matchSiteDomain(sites, 'cdn.b.org'), 'a.com');
+  assert.equal(matchSiteDomain(sites, 'sub.b.org'), 'sub.b.org');
+  assert.equal(matchSiteDomain(sites, 'deep.sub.b.org'), 'sub.b.org');
+  assert.equal(matchSiteDomain(sites, 'notb.org'), undefined);
+});
+
+test('sanitizeSites: 保留合法的 domains 数组并去重剔除非法项', async () => {
+  const { sanitizeSites } = mod;
+  const res = sanitizeSites({
+    'a.com': { enable: true, domains: ['b.org', 'b.org', '__proto__', 'a.com'], fp: { other: { canvas: { type: 1 } } } },
+    'old.com': { enable: true },
+  });
+  assert.deepEqual(res['a.com'].domains, ['b.org', 'a.com']);
+  assert.equal(res['old.com'].domains, undefined);
+});

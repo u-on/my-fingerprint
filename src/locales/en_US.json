@@ -103,14 +103,14 @@
     },
     "site-config": {
       "title": "Site config",
-      "desc": "Configure fingerprint items for this domain (and its subdomains). Unset items follow the global config.",
+      "desc": "Configure fingerprint items for all domains bound to this rule (and their subdomains). Unset items follow the global config.",
       "add": "Add custom rule",
       "edit": "Edit custom rule"
     },
     "site-rules": {
       "paused": "inactive",
-      "desc": "Semantics: in exclude-list mode, a rule applies when the domain is NOT in the exclude list; in inject-list mode, rules always apply.",
-      "rename": "Rename domain",
+      "desc": "One rule can cover multiple domains (space, comma or newline separated) with shared fingerprint overrides.",
+      "rename": "Edit domain list",
       "match-hint": "The rule applies to this domain and its subdomains"
     }
   },

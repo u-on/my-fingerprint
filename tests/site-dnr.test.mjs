@@ -195,3 +195,31 @@ test('client-hints 预设: brand/GREASE/平台字段与 UA 一致且符合规范
     }
   }
 });
+
+test('多域名共用一条规则: DNR initiatorDomains/requestDomains 使用域名数组', async () => {
+  globalThis.__testStorageCtx = {
+    storage: {
+      config: baseConfig(),
+      policies: { isBlacklistMode: false, whitelist: [], blacklist: [], sites: {
+        'a.com': { enable: true, domains: ['a.com', 'b.org'], fp: { navigator: {
+          clientHints: { type: 1, value: {
+            ua: { userAgent: 'GroupUA' },
+            uaData: { versions: [{ brand: 'Chrome', version: '136' }], arch: 'x86', bitness: '64', platform: 'Windows', platformVersion: '19.0.0', mobile: false, model: '', formFactors: [], uaFullVersion: 'public-ip-test' },
+          } },
+          languages: { type: 1, value: ['ja-JP'] },
+        } } },
+      } },
+    },
+  };
+  chromeMock.sessionRules = [];
+  await reRequestHeader({});
+
+  const siteRules = chromeMock.sessionRules.filter(r => r.priority === 2);
+  assert.equal(siteRules.length, 2, '一组多域名规则只生成 1 条子资源 + 1 条导航规则');
+  assert.deepEqual(siteRules[0].condition.initiatorDomains, ['a.com', 'b.org']);
+  assert.deepEqual(siteRules[1].condition.requestDomains, ['a.com', 'b.org']);
+  assert.equal(siteRules[1].action.requestHeaders.find(h => h.header === 'User-Agent')?.value, 'GroupUA');
+
+  const globalNav = chromeMock.sessionRules.find(r => r.id === 2);
+  assert.deepEqual(globalNav.condition.excludedRequestDomains.sort(), ['a.com', 'b.org']);
+});

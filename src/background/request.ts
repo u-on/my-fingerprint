@@ -3,7 +3,7 @@ import { HookType } from '@/types/enum'
 import { isDefaultMode } from "@/utils/storage"
 import { logManager } from '@/utils/log';
 import { getBrowserInfo } from "@/utils/browser";
-import { isSiteOverride, mergeSiteConfig } from "@/utils/site-config";
+import { getSiteDomains, isSiteRuleEffective, mergeSiteConfig } from "@/utils/site-config";
 
 const logger = logManager.createLogger(__LOG_PREFIX_FILE_PATH__);
 
@@ -156,10 +156,10 @@ export const reRequestHeader = async ({
   /* 全局是否 hook 请求头 */
   const globalHook = config.enable && isHookNetRequest(config)
 
-  /* 有请求头级覆盖的域名(覆盖了 UA/语言且自定义规则生效) */
+  /* 有请求头级覆盖的规则(每条规则可绑定多个域名, 覆盖了 UA/语言且规则启用) */
   const siteEntries = config.enable
-    ? Object.entries(policies.sites ?? {}).filter(([domain, site]) =>
-      site?.fp && site.enable !== false && isSiteHookNetRequest(site.fp) && isSiteOverride(policies, domain))
+    ? Object.entries(policies.sites ?? {}).filter(([key, site]) =>
+      site?.fp && isSiteRuleEffective(policies, key) && isSiteHookNetRequest(site.fp))
     : []
 
   const globalHeaders = globalHook ? genHeaderRules(config) : []
@@ -230,7 +230,7 @@ export const reRequestHeader = async ({
       /* 白名单/仅排除模式: 排除名单和覆盖域名 */
       const excludedInitiatorDomains = [
         ...policies.whitelist,
-        ...siteEntries.map(([domain]) => domain),
+        ...siteEntries.flatMap(([key, site]) => getSiteDomains(site, key)),
       ]
       globalRules.push({
         id: UA_NET_RULE_ID,
@@ -254,7 +254,8 @@ export const reRequestHeader = async ({
   /* ---- 域名级规则: 每域名按子资源/导航各一条, 优先级高于全局 ---- */
   const siteRules: UpdateRule[] = []
   let nextSiteId = SITE_RULE_ID_BASE
-  for (const [domain, site] of siteEntries) {
+  for (const [key, site] of siteEntries) {
+    const domains = getSiteDomains(site, key);
     const siteConfig = mergeSiteConfig(config, site.fp)
     const mergedHeaders = genHeaderRules(siteConfig)
     const siteCh = site.fp?.navigator?.clientHints
@@ -275,7 +276,7 @@ export const reRequestHeader = async ({
       priority: 2,
       condition: {
         excludedResourceTypes: NAV_RESOURCE_TYPES,
-        initiatorDomains: [domain],
+        initiatorDomains: domains,
         excludedTabIds,
       },
       action,
@@ -284,7 +285,7 @@ export const reRequestHeader = async ({
       priority: 2,
       condition: {
         resourceTypes: NAV_RESOURCE_TYPES,
-        requestDomains: [domain],
+        requestDomains: domains,
       },
       action,
     })

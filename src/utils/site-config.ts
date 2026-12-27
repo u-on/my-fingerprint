@@ -8,20 +8,38 @@ export const isValidRuleDomain = (domain: string): boolean => {
   return typeof domain === 'string' && domain.length > 0 && !RESERVED_KEYS.has(domain)
 }
 
+/** 规则绑定的全部域名(兼容无 domains 字段的旧数据: [key]) */
+export const getSiteDomains = (site: SiteConfig | undefined, key: string): string[] => {
+  const list = site?.domains?.filter(d => typeof d === 'string' && d.length > 0);
+  return list?.length ? [...new Set(list)] : [key];
+}
+
+/** 解析用户输入的多个域名(空格/换行/中英文逗号/分号/顿号分隔), 去空白去重 */
+export const parseDomainList = (input: string): string[] => {
+  return [...new Set(input.split(/[\s,，;；、]+/).map(s => s.trim()).filter(Boolean))];
+}
+
 /**
- * 查找 host 命中的规则域名: 精确匹配或最近的父域(最长后缀优先)
+ * 查找 host 命中的规则 key: 精确匹配或最近的父域(最长后缀优先, 并列时优先自身域名)
  */
 export const matchSiteDomain = (sites: Record<string, SiteConfig> | undefined, host: string): string | undefined => {
   if (!sites || !host) return undefined;
-  if (Object.prototype.hasOwnProperty.call(sites, host) && sites[host]) return host;
-  let best: string | undefined;
-  for (const domain of Object.keys(sites)) {
-    if (!isValidRuleDomain(domain)) continue;
-    if (('.' + host).endsWith('.' + domain)) {
-      if (!best || domain.length > best.length) best = domain;
+  let bestKey: string | undefined;
+  let bestDomainLen = -1;
+  for (const key of Object.keys(sites)) {
+    const site = sites[key];
+    if (!site) continue;
+    for (const domain of getSiteDomains(site, key)) {
+      if (!isValidRuleDomain(domain)) continue;
+      if (host === domain || ('.' + host).endsWith('.' + domain)) {
+        if (domain.length > bestDomainLen || (domain.length === bestDomainLen && key === host)) {
+          bestDomainLen = domain.length;
+          bestKey = key;
+        }
+      }
     }
   }
-  return best;
+  return bestKey;
 }
 
 /** HookMode 对象含 type 字段时整体替换; follow(跟随全局) 跳过 */
@@ -73,11 +91,21 @@ export const stripSiteFollow = (fp: any): any => {
  * - 黑名单模式: 一直生效
  * - 白名单模式: 目标 host 自身不在排除列表(或其子域规则不被排除)才生效
  */
+/** 规则本身是否可用(fp 非空且启用; 白名单模式下至少一个绑定域名未被排除) */
+export const isSiteRuleEffective = (policies: LocalStoragePolicies, key: string): boolean => {
+  const site = policies?.sites?.[key];
+  if (!site?.fp || site.enable === false || Object.keys(stripSiteFollow(site.fp)).length === 0) return false;
+  if (policies.isBlacklistMode) return true;
+  return getSiteDomains(site, key).some(d => !existParentDomain(policies.whitelist, d));
+}
+
 export const isSiteOverride = (policies: LocalStoragePolicies, host: string): boolean => {
+  if (policies.isBlacklistMode) {
+    return isSiteRuleEffective(policies, matchSiteDomain(policies?.sites, host) ?? '');
+  }
   const matched = matchSiteDomain(policies?.sites, host);
   const site = matched ? policies.sites[matched] : undefined;
   if (!site?.fp || site.enable === false || Object.keys(stripSiteFollow(site.fp)).length === 0) return false;
-  if (policies.isBlacklistMode) return true;
   return !existParentDomain(policies.whitelist, host);
 }
 
@@ -96,7 +124,8 @@ export const sanitizeSites = (sites: Record<string, DeepPartial<SiteConfig> | un
   for (const [domain, site] of Object.entries(sites)) {
     if (!isValidRuleDomain(domain) || !site || typeof site !== 'object') continue;
     if (site.fp != null && (typeof site.fp !== 'object' || Array.isArray(site.fp))) continue;
-    res[domain] = { enable: site.enable !== false, fp: site.fp ? stripSiteFollow(site.fp) : undefined };
+    const domains = Array.isArray(site.domains) ? [...new Set(site.domains.filter((d): d is string => isValidRuleDomain(d as string)))] : undefined;
+    res[domain] = { enable: site.enable !== false, domains: domains?.length ? domains : undefined, fp: site.fp ? stripSiteFollow(site.fp) : undefined };
   }
   return res;
 }

@@ -56,12 +56,13 @@ type LocalStoragePolicies = {
   whitelist: string[]
   blacklist: string[]
   isBlacklistMode: boolean  // 是否使用黑名单模式
-  sites: Record<string, SiteConfig>  // 域名级配置覆盖, key = 域名
+  sites: Record<string, SiteConfig>  // 域名级配置覆盖, key = 规则首域名(domains[0])
 }
 
-/** 域名级配置覆盖(自定义规则), 未设置(default)的项回落到全局配置 */
+/** 域名级配置覆盖(自定义规则), 未设置(default)的项回落到全局配置; 一条规则可绑定多个域名 */
 type SiteConfig = {
   enable: boolean
+  domains?: string[]  // 绑定的域名列表, 缺省(旧数据)时视为 [key]
   fp?: DeepPartial<HookFingerprint>
 }
 
