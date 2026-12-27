@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { resolve, join } from 'node:path'
 
 // ponytail: hardcode-free chrome lookup — override with CHROME_PATH if needed
 const candidates = [
@@ -8,8 +8,10 @@ const candidates = [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
 ].filter(Boolean)
-const chrome = candidates.find(existsSync)
-if (!chrome) { console.error('找不到 chrome.exe，请设置 CHROME_PATH'); process.exit(1) }
+const exeOf = (p) => statSync(p).isDirectory() ? join(p, 'chrome.exe') : p
+const found = candidates.find((c) => existsSync(c))
+if (!found) { console.error('找不到 chrome.exe，请设置 CHROME_PATH'); process.exit(1) }
+const chrome = exeOf(found)
 
 const dir = resolve('dist')
 const pem = resolve('pem/my-fingerprint-chrome.pem')
