@@ -20,6 +20,13 @@ const UA_HEADERS = [
   "User-Agent", "Sec-Ch-Ua-Arch", "Sec-Ch-Ua-Bitness", "Sec-Ch-Ua-Platform",
   "Sec-Ch-Ua-Platform-Version", "Sec-Ch-Ua-Mobile", "Sec-Ch-Ua-Model",
   "Sec-Ch-Ua-Form-Factors", "Sec-Ch-Ua-Full-Version", "Sec-Ch-Ua", "Sec-Ch-Ua-Full-Version-List",
+  "Sec-Ch-Ua-WoW64",
+]
+
+// 高熵 UA Client Hints 仅在服务器发送 Accept-CH 后才应下发; 直接 set 到所有请求既不符合协议又容易泄漏/冲突
+const HIGH_ENTROPY_CH_HEADERS = [
+  "Sec-Ch-Ua-Arch", "Sec-Ch-Ua-Bitness", "Sec-Ch-Ua-Platform-Version", "Sec-Ch-Ua-Model",
+  "Sec-Ch-Ua-Form-Factors", "Sec-Ch-Ua-Full-Version", "Sec-Ch-Ua-Full-Version-List", "Sec-Ch-Ua-WoW64",
 ]
 const LANG_HEADERS = ["Accept-Language"]  // 域名级规则 id 从此开始
 
@@ -39,36 +46,34 @@ const genUaRules = (config: LocalStorageConfig): readonly RuleHeader[] => {
   const uaMode = config.fp.navigator.clientHints
   if (uaMode.type !== HookType.value) return [];
 
-  const { ua, uaData } = uaMode.value;
+  const { ua, uaData } = uaMode.value || {} as any;
   if (ua == null && uaData == null) return [];
 
-  const fullVersionList = uaData.versions;
-  const brands = fullVersionList?.map(v => ({
-    ...v,
+  const fullVersionList: { brand: string; version: string }[] = uaData?.versions ?? [];
+  const brands = fullVersionList.map(v => ({
+    brand: v.brand,
     version: v.version?.split('.')[0] ?? ''
   }))
 
-  const makeRule = (header: string, value: string) => {
-    return value == null ? undefined : {
-      header,
-      operation: "set",
-      value,
-    }
+  const res: RuleHeader[] = [];
+  if (ua?.userAgent != null) {
+    res.push({ header: "User-Agent", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: ua.userAgent });
   }
-
-  const res = [
-    makeRule("User-Agent", ua.userAgent),
-    makeRule("Sec-Ch-Ua-Arch", `"${uaData.arch}"`),
-    makeRule("Sec-Ch-Ua-Bitness", `"${uaData.bitness}"`),
-    makeRule("Sec-Ch-Ua-Platform", `"${uaData.platform}"`),
-    makeRule("Sec-Ch-Ua-Platform-Version", `"${uaData.platformVersion}"`),
-    makeRule("Sec-Ch-Ua-Mobile", uaData.mobile ? "?1" : "?0"),
-    makeRule("Sec-Ch-Ua-Model", `"${uaData.model}"`),
-    makeRule("Sec-Ch-Ua-Form-Factors", uaData.formFactors.map(v => `"${v}"`).join(", ")),
-    makeRule("Sec-Ch-Ua-Full-Version", `"${uaData.uaFullVersion}"`),
-    makeRule("Sec-Ch-Ua", brands.map((brand) => `"${brand.brand}";v="${brand.version}"`).join(", ")),
-    makeRule("Sec-Ch-Ua-Full-Version-List", fullVersionList.map((brand) => `"${brand.brand}";v="${brand.version}"`).join(", ")),
-  ].filter(Boolean) as RuleHeader[]
+  if (uaData != null) {
+    res.push(
+      { header: "Sec-Ch-Ua-Platform", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: `"${uaData.platform ?? ''}"` },
+      { header: "Sec-Ch-Ua-Mobile", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: uaData.mobile ? "?1" : "?0" },
+    );
+  }
+  if (brands.length > 0) {
+    res.push({
+      header: "Sec-Ch-Ua",
+      operation: "set" as chrome.declarativeNetRequest.HeaderOperation,
+      value: brands.map((brand) => `"${brand.brand}";v="${brand.version}"`).join(", "),
+    });
+  }
+  // 高熵头统一 remove, 不主动塞入所有请求
+  res.push(...removeHeaders(HIGH_ENTROPY_CH_HEADERS));
 
   logger.debug('genUaRules:', res)
 
