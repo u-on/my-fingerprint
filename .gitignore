@@ -27,3 +27,4 @@ dist-*/
 # Release
 dist.pem
 releases
+pem/
