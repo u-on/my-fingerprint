@@ -11,7 +11,10 @@ type RuleHeader = chrome.declarativeNetRequest.ModifyHeaderInfo
 type UpdateRule = chrome.declarativeNetRequest.Rule
 
 const UA_NET_RULE_ID = 1
+const UA_NAV_RULE_ID = 2
 const SITE_RULE_ID_BASE = 100
+
+const NAV_RESOURCE_TYPES = ["main_frame", "sub_frame"] as chrome.declarativeNetRequest.ResourceType[]
 
 const UA_HEADERS = [
   "User-Agent", "Sec-Ch-Ua-Arch", "Sec-Ch-Ua-Bitness", "Sec-Ch-Ua-Platform",
@@ -159,7 +162,7 @@ export const reRequestHeader = async ({
 
   /* 没有任何规则需要时, 清空全部 */
   if (!hasGlobal && siteEntries.length === 0) {
-    return await removeRules([UA_NET_RULE_ID, ...prevSiteIds])
+    return await removeRules([UA_NET_RULE_ID, UA_NAV_RULE_ID, ...prevSiteIds])
   }
 
   /* Tab 条件集合 */
@@ -183,47 +186,70 @@ export const reRequestHeader = async ({
   const tabIds = includeSet.size > 0 ? [...includeSet] : undefined
   const excludedTabIds = excludeSet.size > 0 ? [...excludeSet] : undefined
 
-  /* ---- 全局规则 ---- */
-  let globalRule: UpdateRule | undefined
+  /* ---- 全局规则: 子资源按发起方(initiatorDomains)匹配, 导航按目标域(requestDomains)匹配 ---- */
+  const globalRules: UpdateRule[] = []
+  const globalAction = {
+    type: 'modifyHeaders' as any,
+    requestHeaders: globalHeaders as any,
+  }
   if (hasGlobal) {
     if (policies.isBlacklistMode) {
-      /* 黑名单模式 */
-      if (policies.blacklist.length > 0 || tabIds != null) {
-        globalRule = {
+      /* 黑名单/仅注入模式 */
+      if (policies.blacklist.length > 0) {
+        globalRules.push({
           id: UA_NET_RULE_ID,
           condition: {
-            resourceTypes,
-            initiatorDomains: policies.blacklist.length > 0 ? [...policies.blacklist] : undefined,
+            excludedResourceTypes: NAV_RESOURCE_TYPES,
+            initiatorDomains: [...policies.blacklist],
+          },
+          action: globalAction,
+        }, {
+          id: UA_NAV_RULE_ID,
+          condition: {
+            resourceTypes: NAV_RESOURCE_TYPES,
+            requestDomains: [...policies.blacklist],
+          },
+          action: globalAction,
+        })
+      } else if (tabIds != null) {
+        globalRules.push({
+          id: UA_NET_RULE_ID,
+          condition: {
+            excludedResourceTypes: NAV_RESOURCE_TYPES,
             tabIds,
           },
-          action: {
-            type: 'modifyHeaders' as any,
-            requestHeaders: globalHeaders as any,
-          },
-        }
+          action: globalAction,
+        })
       }
     } else {
-      /* 白名单模式: 排除名单和覆盖域名 */
-      globalRule = {
+      /* 白名单/仅排除模式: 排除名单和覆盖域名 */
+      const excludedInitiatorDomains = [
+        ...policies.whitelist,
+        ...siteEntries.map(([domain]) => domain),
+      ]
+      globalRules.push({
         id: UA_NET_RULE_ID,
         condition: {
-          resourceTypes,
-          excludedInitiatorDomains: [
-            ...policies.whitelist,
-            ...siteEntries.map(([domain]) => domain),
-          ],
+          excludedResourceTypes: NAV_RESOURCE_TYPES,
+          excludedInitiatorDomains,
           excludedTabIds,
         },
-        action: {
-          type: 'modifyHeaders' as any,
-          requestHeaders: globalHeaders as any,
+        action: globalAction,
+      }, {
+        id: UA_NAV_RULE_ID,
+        condition: {
+          resourceTypes: NAV_RESOURCE_TYPES,
+          excludedRequestDomains: excludedInitiatorDomains,
         },
-      }
+        action: globalAction,
+      })
     }
   }
 
-  /* ---- 域名级规则: 每域名一条, 优先级高于全局 ---- */
-  const siteRules: UpdateRule[] = siteEntries.flatMap(([domain, site], i) => {
+  /* ---- 域名级规则: 每域名按子资源/导航各一条, 优先级高于全局 ---- */
+  const siteRules: UpdateRule[] = []
+  let nextSiteId = SITE_RULE_ID_BASE
+  for (const [domain, site] of siteEntries) {
     const siteConfig = mergeSiteConfig(config, site.fp)
     const mergedHeaders = genHeaderRules(siteConfig)
     const siteCh = site.fp?.navigator?.clientHints
@@ -234,31 +260,41 @@ export const reRequestHeader = async ({
       ...(siteLang?.type === HookType.default && !mergedHeaders.some(h => h.header === "Accept-Language") ? removeHeaders(LANG_HEADERS) : []),
     ]
     const headers = [...mergedHeaders, ...extraRemove]
-    if (headers.length === 0) return [];
-    return [{
-      id: SITE_RULE_ID_BASE + i,
+    if (headers.length === 0) continue;
+    const action = {
+      type: 'modifyHeaders' as any,
+      requestHeaders: headers as any,
+    }
+    siteRules.push({
+      id: nextSiteId++,
       priority: 2,
       condition: {
-        resourceTypes,
+        excludedResourceTypes: NAV_RESOURCE_TYPES,
         initiatorDomains: [domain],
         excludedTabIds,
       },
-      action: {
-        type: 'modifyHeaders' as any,
-        requestHeaders: headers as any,
+      action,
+    }, {
+      id: nextSiteId++,
+      priority: 2,
+      condition: {
+        resourceTypes: NAV_RESOURCE_TYPES,
+        requestDomains: [domain],
       },
-    }]
-  })
+      action,
+    })
+  }
 
-  logger.debug('reRequestHeader', 'globalRule:', globalRule, '\nsiteRules:', siteRules)
+  logger.debug('reRequestHeader', 'globalRules:', globalRules, '\nsiteRules:', siteRules)
 
   /* 更新 SessionRules */
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [
       UA_NET_RULE_ID,
+      UA_NAV_RULE_ID,
       ...prevSiteIds,
     ],
-    addRules: globalRule ? [globalRule, ...siteRules] : siteRules,
+    addRules: [...globalRules, ...siteRules],
   }).catch(e => {
     logger.error('reRequestHeader updateSessionRules error:', e)
   })

@@ -95,6 +95,7 @@ export const hookTasks: HookTask[] = [
   {
     onEnable: ({ win, conf, useProxy, makeScript }) => {
       if (!win) return;
+      const w: Window = win;
 
       const blobMap = new Map<string, Blob>();
 
@@ -130,12 +131,19 @@ export const hookTasks: HookTask[] = [
         })
       }
 
-      function createScriptUrl(url: string) {
-        if (url.toString().startsWith('blob:')) {
-          const injected = makeScript();
-          if (injected == null) return url;
+      function createScriptUrl(rawUrl: string, isModule = false) {
+        const injected = makeScript();
+        if (injected == null) return rawUrl;
 
-          const blobScript = blobMap.get(url.toString());
+        let url = rawUrl;
+        try {
+          url = new URL(rawUrl, w.document.baseURI || w.location.href).href;
+        } catch (_) {
+          return rawUrl;
+        }
+
+        if (url.startsWith('blob:')) {
+          const blobScript = blobMap.get(url);
           if (blobScript) {
             const blob = new Blob([
               `(function(){${injected}})();`, blobScript,
@@ -143,27 +151,48 @@ export const hookTasks: HookTask[] = [
             return URL.createObjectURL(blob);
           }
         }
-        return url;
+
+        // 普通路径(或 blobMap 未命中的 blob)无法同步预读源码, 用引导 blob 先装 hook 再加载原脚本
+        if (/^(https?:|blob:|data:)/.test(url)) {
+          const target = JSON.stringify(url)
+          // 引导脚本位于 blob: URL, 经典 Worker 内相对路径 importScripts 需按原脚本 URL 解析
+          const basePatch = `const __rawIS=self.importScripts;self.importScripts=(...u)=>__rawIS(...u.map(s=>new URL(String(s),${target}).href));`;
+          const loader = isModule
+            ? `import(${target}).catch(e => setTimeout(() => { throw e; }, 0));`
+            : `${basePatch}\nimportScripts(${target});`;
+          const blob = new Blob([
+            `(function(){${injected}})();\n${loader}`,
+          ], { type: 'application/javascript' });
+          return URL.createObjectURL(blob);
+        }
+        return rawUrl;
       }
 
       {
         const makeHandler = (name: string) => ({
           construct(target: any, args: any, newTarget: any) {
             notify('other.worker.' + name)
-            const url = args[0];
+            const origUrl = args[0];
+            const origArgs = [...args];
+            const isModule = args[1]?.type === 'module';
 
-            if (win.TrustedScriptURL && url instanceof win.TrustedScriptURL && tsURLLookup) {
-              const ttp = tsURLLookup.get(url);
+            if (win.TrustedScriptURL && origUrl instanceof win.TrustedScriptURL && tsURLLookup) {
+              const ttp = tsURLLookup.get(origUrl);
               if (ttp) {
                 args[0] = ttp.createScriptURL(
-                  createScriptUrl(url.toString())
+                  createScriptUrl(origUrl.toString(), isModule)
                 );
               }
-            } else if (typeof url === 'string' || url instanceof URL) {
-              args[0] = createScriptUrl(url.toString());
+            } else if (typeof origUrl === 'string' || origUrl instanceof URL) {
+              args[0] = createScriptUrl(origUrl.toString(), isModule);
             }
 
-            return Reflect.construct(target, args, newTarget) as Worker;
+            try {
+              return Reflect.construct(target, args, newTarget) as Worker;
+            } catch (e) {
+              // CSP (worker-src 禁 blob:) 或 Trusted Types 拦截引导脚本时回退原地址, 保证 Worker 可用
+              return Reflect.construct(target, origArgs, newTarget) as Worker;
+            }
           }
         })
         useProxy(win, 'Worker', makeHandler('web'));

@@ -5,7 +5,13 @@
 export {}
 
 const sendToBackground: BackgroundMessage.Sender = (message) => {
-  return chrome.runtime.sendMessage(message);
+  // 扩展重载后旧页面中的 content script 上下文已失效, 静默忽略
+  if (!chrome.runtime?.id) return Promise.resolve(undefined as any);
+  try {
+    return chrome.runtime.sendMessage(message).catch(() => undefined as any);
+  } catch (_) {
+    return Promise.resolve(undefined as any);
+  }
 }
 
 const debounce = function <T extends (...args: any) => any>(func: T, wait?: number): (...args: Parameters<T>) => void {
