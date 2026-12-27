@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "pack": "npm run build && node scripts/pack-crx.mjs",
     "dev:firefox": "vite build -- --firefox --no-minify",
     "build:firefox": "tsc && vite build -- --firefox",
     "build:all": "npm run build && npm run build:firefox",
