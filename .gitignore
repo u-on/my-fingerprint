@@ -28,5 +28,5 @@ dist-*/
 dist.pem
 releases
 pem/
-
+.openidea/
 *.crx
