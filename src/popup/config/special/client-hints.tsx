@@ -1,6 +1,6 @@
 import { selectStatusDotStyles as dotStyles } from "../styles"
 import { useTranslation } from "react-i18next"
-import { Button, Checkbox, Collapse, CollapseProps, Input, Select, Spin, Tooltip } from "antd"
+import { AutoComplete, Button, Checkbox, Collapse, CollapseProps, Input, Select, Spin, Tooltip } from "antd"
 import { LoadingOutlined, RedoOutlined } from '@ant-design/icons'
 import { useI18n } from "@/utils/hooks"
 import { useEffect, useMemo, useState } from "react"
@@ -9,6 +9,10 @@ import { sharedAsync } from "@/utils/timer"
 import { ClientHintsOption, LocalApi } from "@/api/local"
 import { HookModeCustom } from "../ui"
 import { useHookMode } from "../context"
+import {
+  ARCHS, BITNESSES, FORM_FACTORS, NAVIGATOR_PLATFORMS, PLATFORM_LINKAGE, UA_DATA_PLATFORMS,
+  applyLinkage, mergeOptions,
+} from "./client-hints-constants"
 
 const userAgentData: any = (navigator as any).userAgentData;
 
@@ -175,7 +179,7 @@ const ClientHintsConfigItem = ({ }: {}) => {
       onChange={onChange}
     />
     <HookModeCustom>
-      <ConfigContentView defaultValues={uaInfo} />
+      <ConfigContentView defaultValues={uaInfo} presets={localPreset} />
     </HookModeCustom>
   </> : <Spin indicator={<LoadingOutlined spin />} />
 }
@@ -183,8 +187,9 @@ const ClientHintsConfigItem = ({ }: {}) => {
 /**
  * 配置组
  */
-const ConfigContentView = ({ defaultValues }: {
+const ConfigContentView = ({ defaultValues, presets }: {
   defaultValues: ClientHintsInfo
+  presets: ClientHintsOption[]
 }) => {
   const { value: modeValue = {}, setValue, version } = useHookMode()
 
@@ -208,13 +213,13 @@ const ConfigContentView = ({ defaultValues }: {
     {
       key: '1',
       label: 'UserAgent',
-      children: <UserAgentView defaultValues={defaultValues} />,
+      children: <UserAgentView defaultValues={defaultValues} presets={presets} />,
       extra: <ResetButton onPress={resetUserAgent} />,
     },
     {
       key: '2',
       label: 'UserAgentData',
-      children: <UserAgentDataView defaultValues={defaultValues} />,
+      children: <UserAgentDataView defaultValues={defaultValues} presets={presets} />,
       extra: <ResetButton onPress={resetUserAgentData} />,
     },
   ].map((v) => ({
@@ -250,8 +255,9 @@ const ResetButton = ({ onPress }: {
   </Tooltip>
 }
 
-const UserAgentView = ({ defaultValues }: {
+const UserAgentView = ({ defaultValues, presets }: {
   defaultValues: ClientHintsInfo
+  presets: ClientHintsOption[]
 }) => {
   const { value, update: _update } = useHookMode()
 
@@ -262,6 +268,9 @@ const UserAgentView = ({ defaultValues }: {
     value.key = undefined;
     _update();
   }
+
+  const platformOptions = useMemo(() =>
+    mergeOptions(NAVIGATOR_PLATFORMS, presets, p => p.ua?.platform), [presets])
 
   return data && <div className="grid grid-cols-[auto_1fr] gap-y-1 gap-x-2 items-center [&>label]:text-right">
     <label>userAgent</label>
@@ -285,28 +294,71 @@ const UserAgentView = ({ defaultValues }: {
     />
 
     <label>platform</label>
-    <Input
+    <AutoComplete
+      options={platformOptions.map(v => ({ value: v }))}
       placeholder={raw.platform}
       value={data.platform ?? raw.platform}
-      onInput={({ target }: any) => {
-        data.platform = target.value || raw.platform;
+      onChange={(v: string) => {
+        data.platform = v || raw.platform;
         update();
       }}
     />
   </div>
 }
 
-const UserAgentDataView = ({ defaultValues }: {
+const UserAgentDataView = ({ defaultValues, presets }: {
   defaultValues: ClientHintsInfo
+  presets: ClientHintsOption[]
 }) => {
   const { value, update: _update } = useHookMode()
 
   const raw = defaultValues.uaData;
   const data = value?.uaData;
+  const uaRaw = defaultValues.ua;
 
   const update = () => {
     value.key = undefined;
     _update();
+  }
+
+  const platformOptions = useMemo(() =>
+    mergeOptions(UA_DATA_PLATFORMS, presets, p => p.uaData?.platform), [presets])
+  const archOptions = useMemo(() =>
+    mergeOptions(ARCHS, presets, p => p.uaData?.arch), [presets])
+  const bitnessOptions = useMemo(() =>
+    mergeOptions(BITNESSES, presets, p => p.uaData?.bitness), [presets])
+  const formFactorOptions = useMemo(() =>
+    mergeOptions(FORM_FACTORS, presets, p => p.uaData?.formFactors?.[0]), [presets])
+  const platformVersionOptions = useMemo(() =>
+    mergeOptions([], presets, p => p.uaData?.platformVersion), [presets])
+  const uaFullVersionOptions = useMemo(() =>
+    mergeOptions([], presets, p => p.uaData?.uaFullVersion), [presets])
+
+  /** platform 点选联动: 跨块, 未改字段才填充 */
+  const onPlatformSelect = (v: string) => {
+    const link = PLATFORM_LINKAGE[v];
+    if (!link) {
+      data.platform = v;
+      update();
+      return;
+    }
+    value.uaData = applyLinkage(
+      { ...data, platform: v },
+      raw,
+      { arch: link.arch, bitness: link.bitness, platformVersion: link.platformVersion }
+    );
+    if (link.formFactors) {
+      const currentFF = data.formFactors
+      const isUnchanged = !currentFF?.length || currentFF.join(',') === (raw.formFactors ?? []).join(',')
+      if (isUnchanged) value.uaData.formFactors = [link.formFactors]
+    }
+    // 跨块: UserAgent 的 platform(navigator.platform)
+    const navUnchanged = value.ua?.platform == null || value.ua.platform === '' || value.ua.platform === uaRaw.platform
+    if (navUnchanged) {
+      if (!value.ua) value.ua = { ...uaRaw };
+      value.ua.platform = link.navigatorPlatform;
+    }
+    update();
   }
 
   return data && <div className="flex flex-col gap-1">
@@ -322,42 +374,47 @@ const UserAgentDataView = ({ defaultValues }: {
         />
       </div>
 
+      <label>platform</label>
+      <AutoComplete
+        options={platformOptions.map(v => ({ value: v }))}
+        placeholder={raw.platform}
+        value={data.platform ?? raw.platform}
+        onSelect={onPlatformSelect}
+        onChange={(v: string) => {
+          data.platform = v || raw.platform;
+          update();
+        }}
+      />
+
       <label>arch</label>
-      <Input
+      <AutoComplete
+        options={archOptions.map(v => ({ value: v }))}
         placeholder={raw.arch}
         value={data.arch ?? raw.arch}
-        onInput={({ target }: any) => {
-          data.arch = target.value || raw.arch;
+        onChange={(v: string) => {
+          data.arch = v || raw.arch;
           update();
         }}
       />
 
       <label>bitness</label>
-      <Input
+      <AutoComplete
+        options={bitnessOptions.map(v => ({ value: v }))}
         placeholder={raw.bitness}
         value={data.bitness ?? raw.bitness}
-        onInput={({ target }: any) => {
-          data.bitness = target.value || raw.bitness;
-          update();
-        }}
-      />
-
-      <label>platform</label>
-      <Input
-        placeholder={raw.platform}
-        value={data.platform ?? raw.platform}
-        onInput={({ target }: any) => {
-          data.platform = target.value || raw.platform;
+        onChange={(v: string) => {
+          data.bitness = v || raw.bitness;
           update();
         }}
       />
 
       <label>platformVersion</label>
-      <Input
+      <AutoComplete
+        options={platformVersionOptions.map(v => ({ value: v }))}
         placeholder={raw.platformVersion}
         value={data.platformVersion ?? raw.platformVersion}
-        onInput={({ target }: any) => {
-          data.platformVersion = target.value || raw.platformVersion;
+        onChange={(v: string) => {
+          data.platformVersion = v || raw.platformVersion;
           update();
         }}
       />
@@ -373,21 +430,23 @@ const UserAgentDataView = ({ defaultValues }: {
       />
 
       <label>formFactors</label>
-      <Input
+      <AutoComplete
+        options={formFactorOptions.map(v => ({ value: v }))}
         placeholder={formFactorsToStr(raw.formFactors)}
         value={data.formFactors ? formFactorsToStr(data.formFactors) : formFactorsToStr(raw.formFactors)}
-        onInput={({ target }: any) => {
-          data.formFactors = formFactorsToArr(target.value);
+        onChange={(v: string) => {
+          data.formFactors = formFactorsToArr(v);
           update();
         }}
       />
 
       <label>uaFullVersion</label>
-      <Input
+      <AutoComplete
+        options={uaFullVersionOptions.map(v => ({ value: v }))}
         placeholder={raw.uaFullVersion}
         value={data.uaFullVersion ?? raw.uaFullVersion}
-        onInput={({ target }: any) => {
-          data.uaFullVersion = target.value || raw.uaFullVersion;
+        onChange={(v: string) => {
+          data.uaFullVersion = v || raw.uaFullVersion;
           update();
         }}
       />
