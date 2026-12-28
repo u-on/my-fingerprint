@@ -39,7 +39,7 @@
 - `FORM_FACTORS = ['Desktop', 'Mobile', 'Tablet', 'Automotive', 'XR', 'EInk', 'Watch']`
 - `NAVIGATOR_PLATFORMS = ['Win32', 'MacIntel', 'Linux x86_64', 'Linux armv8l', 'Linux aarch64', 'Android']`
 
-预设去重:父组件已有 `localPreset`(13 个 Chrome 预设),透传到 `UserAgentView` / `UserAgentDataView`,各字段取预设中出现的非空值去重,与静态表合并(静态表在前,预set 去重值追加在后,再整体去重)。
+预设去重:父组件已有 `localPreset`(13 个 Chrome 预设),透传到 `UserAgentView` / `UserAgentDataView`,各字段取预设中出现的非空值去重,与静态表合并(静态表在前,预设去重值追加在后,再整体去重)。
 
 ## 跨块联动
 
